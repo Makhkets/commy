@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:commy/gen/strings.g.dart';
 import 'package:commy/src/screens/diagnosis/diagnosis_sheet.dart';
 import 'package:commy/src/screens/diagnostics/config_screen.dart';
+import 'package:commy/src/screens/diagnostics/connection_sheet.dart';
+import 'package:commy/src/screens/diagnostics/connections_screen.dart';
 import 'package:commy/src/screens/diagnostics/logs_screen.dart';
 import 'package:commy/src/screens/diagnostics/stats_screen.dart';
 import 'package:commy/src/screens/home/home_screen.dart';
@@ -30,6 +32,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../support/commy_fonts.dart';
 import '../support/commy_test_app.dart';
+import '../support/connection_fixtures.dart';
 import '../support/fake_scanner.dart';
 
 /// A photograph of each screen, in both themes.
@@ -156,6 +159,39 @@ void main() {
       await tester.tap(find.byKey(ValueKey(days[1].day)));
       await settle(tester);
     },
+  );
+
+  screenGolden(
+    'connections',
+    screen: const ConnectionsScreen(),
+    act: settle,
+    status: TunnelStatus.connected(since: anchor, nodeId: 'sub-1-1'),
+    extra: [
+      connectionsProvider.overrideWith(
+        (_) => Stream.value(connectionFixtures()),
+      ),
+    ],
+  );
+  final captured = DateTime(2026, 8, 4, 12);
+  screenGolden(
+    'connection_details',
+    size: const Size(390, 650),
+    screen: Scaffold(
+      body: Align(
+        alignment: Alignment.bottomCenter,
+        child: CommySheetSurface(
+          title: Translations().diagnostics.connectionTitle,
+          child: ConnectionSheet(
+            connection: connectionFixtures().first.copyWith(
+                  rule: 'domain_suffix=example.org && network=udp',
+                  start: captured
+                      .subtract(const Duration(minutes: 2, seconds: 12)),
+                ),
+            captured: captured,
+          ),
+        ),
+      ),
+    ),
   );
 
   screenGolden(
