@@ -37,7 +37,7 @@ internal class TunnelNotifications(private val context: Context) {
      * — the shade re-lays the row out, and every one of those posts shows up
      * in the system log as a notification being removed and replaced.
      */
-    private var posted: String? = null
+    private var posted: TunnelNotice? = null
 
     /** The language [strings] was last built for, and what it built. */
     private var localized: Pair<String?, Context>? = null
@@ -75,7 +75,7 @@ internal class TunnelNotifications(private val context: Context) {
             description = strings.getString(R.string.notification_channel_tunnel_description)
             setShowBadge(false)
             enableVibration(false)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
         }
         manager?.createNotificationChannel(channel)
     }
@@ -89,22 +89,35 @@ internal class TunnelNotifications(private val context: Context) {
      * none of them. The notification used to show that tag next to the state,
      * for the whole session and on the lock screen too.
      */
-    fun build(state: String, up: Long, down: Long): Notification {
+    fun build(state: String, up: Long, down: Long): Notification =
+        build(notice(state, up, down))
+
+    private fun build(notice: TunnelNotice): Notification {
         // Recorded here rather than in [update] so that the notification the
         // service posts with startForeground counts as posted too: otherwise
         // the first traffic tick after a start always repeats it.
-        posted = contentKey(state, up, down)
+        posted = notice
+        val publicVersion = NotificationCompat.Builder(context, CHANNEL_TUNNEL)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(strings.getString(R.string.app_name))
+            .setContentText(strings.getString(R.string.notification_channel_tunnel))
+            .setShowWhen(false)
+            .setOngoing(true)
+            .setSilent(true)
+            .build()
         val builder = NotificationCompat.Builder(context, CHANNEL_TUNNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(strings.getString(R.string.app_name))
-            .setContentText(stateText(state))
+            .setContentText(stateText(notice.state))
             .setColor(ContextCompat.getColor(context, R.color.commy_connected))
             .setColorized(false)
             .setOngoing(true)
             .setShowWhen(false)
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion)
+            .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentIntent(openAppIntent)
             .addAction(
@@ -112,9 +125,12 @@ internal class TunnelNotifications(private val context: Context) {
                     R.drawable.ic_notification,
                     strings.getString(R.string.notification_disconnect),
                     disconnectIntent,
-                ).build(),
+                ).setAuthenticationRequired(true).build(),
             )
-        speedText(up, down)?.let(builder::setSubText)
+        notice.speed?.let(builder::setSubText)
+        notice.connectedAt?.let { since ->
+            builder.setWhen(since).setShowWhen(true).setUsesChronometer(true)
+        }
         return builder.build()
     }
 
@@ -126,10 +142,11 @@ internal class TunnelNotifications(private val context: Context) {
      * notification, and a tick that moved nothing is not news.
      */
     fun update(state: String, up: Long, down: Long) {
-        if (contentKey(state, up, down) == posted) {
+        val next = notice(state, up, down)
+        if (next == posted) {
             return
         }
-        manager?.notify(ID_TUNNEL, build(state, up, down))
+        manager?.notify(ID_TUNNEL, build(next))
     }
 
     fun cancel() {
@@ -146,7 +163,7 @@ internal class TunnelNotifications(private val context: Context) {
      * or change the setting.
      */
     fun blocked(): Notification {
-        posted = KEY_BLOCKED
+        posted = null
         val text = strings.getString(R.string.notification_blocked_text)
         return NotificationCompat.Builder(context, CHANNEL_TUNNEL)
             .setSmallIcon(R.drawable.ic_notification)
@@ -320,14 +337,12 @@ internal class TunnelNotifications(private val context: Context) {
         )
     }
 
-    /**
-     * Everything the ongoing notification shows, as one comparable string.
-     *
-     * The language is part of it, so that a change of language re-posts an
-     * idle notification on the next tick rather than leaving it in the old one.
-     */
-    private fun contentKey(state: String, up: Long, down: Long): String =
-        "$state|${speedText(up, down).orEmpty()}|${AppLanguage.tag(context).orEmpty()}"
+    private fun notice(state: String, up: Long, down: Long): TunnelNotice = TunnelNotice.create(
+        state = state,
+        since = TunnelController.connectedSince,
+        speed = speedText(up, down),
+        language = AppLanguage.tag(context),
+    )
 
     /** The speed line, or null while nothing is moving. */
     private fun speedText(up: Long, down: Long): String? {
@@ -412,8 +427,6 @@ internal class TunnelNotifications(private val context: Context) {
         const val ID_TUNNEL = 1001
         private const val ID_PROMPT = 1002
         private const val ID_CORE = 1003
-
-        private const val KEY_BLOCKED = "blocked"
 
         private const val CHANNEL_TUNNEL = "commy.tunnel"
         private const val CHANNEL_CORE = "commy.core"

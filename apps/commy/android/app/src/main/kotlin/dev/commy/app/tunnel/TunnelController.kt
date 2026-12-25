@@ -136,6 +136,9 @@ internal object TunnelController {
 
     val state: String get() = statusState.value.state
 
+    /** Same wall-clock start as the app's uptime, for the notification timer. */
+    val connectedSince: Long? get() = statusState.value.since
+
     // ── called from the method channel ────────────────────────────────────
 
     /**
