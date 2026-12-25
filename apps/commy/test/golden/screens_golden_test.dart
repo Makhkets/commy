@@ -5,6 +5,7 @@ import 'package:commy/src/screens/diagnosis/diagnosis_sheet.dart';
 import 'package:commy/src/screens/diagnostics/config_screen.dart';
 import 'package:commy/src/screens/diagnostics/logs_screen.dart';
 import 'package:commy/src/screens/home/home_screen.dart';
+import 'package:commy/src/screens/home/widgets/node_picker_sheet.dart';
 import 'package:commy/src/screens/home/widgets/user_agent_sheet.dart';
 import 'package:commy/src/screens/import/qr_scan_sheet.dart';
 import 'package:commy/src/screens/settings/backup_password_sheet.dart';
@@ -123,6 +124,50 @@ void main() {
       nodeId: 'sub-1-1',
     ),
     extra: <Override>[liveTraffic],
+  );
+
+  screenGolden(
+    'home_favorites',
+    screen: const HomeScreen(),
+    harness: () => CommyTestHarness(
+      nodes: [
+        nodes.first.copyWith(isFavorite: true),
+        nodes[1],
+        nodes.last.copyWith(isFavorite: true),
+      ],
+      subscriptions: [subscription.copyWith(isCollapsed: true)],
+    ),
+    seed: (harness) =>
+        harness.settingsRepository.writeSelectedNodeId('sub-1-2'),
+    status: const TunnelStatus.idle(),
+    act: (tester) async {
+      await tester.tap(find.byIcon(CommyIcons.search));
+      await settle(tester);
+      await tester.tap(find.byIcon(CommyIcons.favorite).first);
+      await settle(tester);
+      FocusManager.instance.primaryFocus?.unfocus();
+    },
+  );
+
+  screenGolden(
+    'server_picker',
+    screen: const Scaffold(
+      body: Align(
+        alignment: Alignment.bottomCenter,
+        child: CommySheetSurface(child: NodePickerSheet()),
+      ),
+    ),
+    harness: () => CommyTestHarness(
+      nodes: [
+        nodes.first.copyWith(isFavorite: true),
+        ...nodes.skip(1),
+        testNode(id: 'another', name: 'Berlin West', countryCode: 'DE'),
+      ],
+      subscriptions: [subscription],
+    ),
+    seed: (harness) =>
+        harness.settingsRepository.writeSelectedNodeId('sub-1-1'),
+    status: const TunnelStatus.idle(),
   );
 
   screenGolden(
@@ -513,8 +558,7 @@ enum _Theme {
   dark,
   light;
 
-  ThemeData get data =>
-      switch (this) {
+  ThemeData get data => switch (this) {
         _Theme.dark => CommyTheme.dark,
         _Theme.light => CommyTheme.light,
         _Theme.slate => CommyTheme.slate,

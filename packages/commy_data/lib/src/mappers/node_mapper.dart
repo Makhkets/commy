@@ -45,6 +45,7 @@ abstract final class NodeMapper {
           : Duration(microseconds: row.latencyMicros!),
       lastCheckedAt: row.lastCheckedAt,
       sortIndex: row.sortIndex,
+      isFavorite: row.isFavorite,
       params: NodeSecretParts.merge(
         JsonText.decodeOrEmpty(row.publicParamsJson),
         secretParams,
@@ -70,6 +71,7 @@ abstract final class NodeMapper {
       latencyMicros: Value<int?>(node.latency?.inMicroseconds),
       lastCheckedAt: Value<DateTime?>(node.lastCheckedAt),
       sortIndex: Value<int>(node.sortIndex),
+      isFavorite: Value<bool>(node.isFavorite),
       publicParamsJson: Value<String>(JsonText.encode(parts.public)),
       secretRef: Value<String?>(
         parts.hasSecret ? SecretKeys.nodeParams(node.id) : null,

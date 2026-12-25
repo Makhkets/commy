@@ -70,6 +70,12 @@ class NodeMenuSheet extends ConsumerWidget {
         SettingsSection(
           children: <Widget>[
             SettingsTile(
+              icon:
+                  node.isFavorite ? CommyIcons.unfavorite : CommyIcons.favorite,
+              title: node.isFavorite ? t.node.unfavorite : t.node.favorite,
+              onTap: () => unawaited(_toggleFavorite(context, ref)),
+            ),
+            SettingsTile(
               icon: CommyIcons.diagnostics,
               title: t.node.measure,
               onTap: () {
@@ -111,6 +117,30 @@ class NodeMenuSheet extends ConsumerWidget {
         SizedBox(height: spacing.s4),
       ],
     );
+  }
+
+  Future<void> _toggleFavorite(BuildContext context, WidgetRef ref) async {
+    final t = Translations.of(context);
+    final saved = await ref.read(nodeControllerProvider.notifier).setFavorite(
+          node,
+          isFavorite: !node.isFavorite,
+        );
+    if (!context.mounted) {
+      return;
+    }
+    ToastMessenger.show(
+      context,
+      message: !saved
+          ? t.node.favoriteFailed
+          : node.isFavorite
+              ? t.node.favoriteRemoved
+              : t.node.favoriteAdded,
+      tone: saved ? CommyTone.info : CommyTone.error,
+      icon: saved ? CommyIcons.favorite : CommyIcons.warning,
+    );
+    if (saved && ModalRoute.of(context)?.isCurrent == true) {
+      Navigator.of(context).pop();
+    }
   }
 
   /// Copies the share link and says which of the two things happened.

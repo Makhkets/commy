@@ -64,6 +64,21 @@ void main() {
       expect(back.subscriptionId, 'sub-new');
     });
 
+    test('library backup and restore preserve local bookmarks', () async {
+      await stack.nodes.setFavorite(id: 'node-vless', isFavorite: true);
+      final saved = (await store.readLibrary()).valueOrNull!;
+      await stack.nodes.setFavorite(id: 'node-vless', isFavorite: false);
+      final result = await store.replaceLibrary(
+        subscriptions: saved.subscriptions,
+        groups: saved.groups,
+        nodes: saved.nodes,
+      );
+      expect(result.isOk, isTrue);
+      final restored = (await stack.nodes.findById('node-vless')).valueOrNull!;
+      expect(restored.isFavorite, isTrue);
+      expect(restored.param('uuid'), Fixtures.uuid);
+    });
+
     test('a restored profile page goes back to the keystore', () async {
       final page = Uri.parse('https://other.example.net/sub/0123456789abcdef');
 

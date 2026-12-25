@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:commy_data/commy_data.dart';
 import 'package:commy_domain/commy_domain.dart';
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/fixtures.dart';
@@ -15,12 +18,56 @@ void main() {
 
   group('CommyDatabase', () {
     test('a fresh database is at the current schema version', () {
-      expect(stack.database.schemaVersion, equals(2));
+      expect(stack.database.schemaVersion, equals(3));
       expect(
         stack.database.schemaVersion,
         equals(CommyDatabase.currentSchemaVersion),
       );
     });
+
+    for (final version in [1, 2]) {
+      test('v$version retains existing servers and starts without bookmarks',
+          () async {
+        final schema = File('test/database/fixtures/schema_v1.sql')
+            .readAsStringSync()
+            .split(';\n')
+            .where((statement) => statement.trim().isNotEmpty);
+        final db = CommyDatabase(
+          NativeDatabase.memory(
+            setup: (raw) {
+              schema.forEach(raw.execute);
+              if (version == 2) {
+                raw.execute(
+                  'ALTER TABLE subscriptions ADD COLUMN recovery_json TEXT',
+                );
+              }
+              raw
+                ..execute(
+                  'INSERT INTO subscriptions (id,name,url_ref,redacted_url) '
+                  "VALUES ('s','Panel','ref','https://panel.example')",
+                )
+                ..execute(
+                  'INSERT INTO nodes (id,name,protocol,host,port, '
+                  'subscription_id,latency_micros,secret_ref) '
+                  "VALUES ('n','Local','vless','host.example',443, "
+                  "'s',32000,'ref')",
+                )
+                ..execute('PRAGMA user_version = $version');
+            },
+          ),
+        );
+        addTearDown(db.close);
+        final row = await db.select(db.nodeRows).getSingle();
+        expect(row.isFavorite, isFalse);
+        expect(row.subscriptionId, 's');
+        expect(row.latencyMicros, 32000);
+        expect(row.secretRef, 'ref');
+        expect(
+          (await db.select(db.subscriptionRows).getSingle()).name,
+          'Panel',
+        );
+      });
+    }
 
     test('onCreate builds every table the model needs', () async {
       final rows = await stack.database
@@ -92,7 +139,7 @@ void main() {
 
       expect((await stack.subscriptions.getAll()).valueOrNull, isEmpty);
       expect(await stack.dumpAllValues(), isEmpty);
-      expect(stack.database.schemaVersion, equals(2));
+      expect(stack.database.schemaVersion, equals(3));
     });
   });
 

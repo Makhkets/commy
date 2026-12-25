@@ -26,7 +26,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 /// nothing to pick between.
 class HeroArea extends ConsumerWidget {
   /// Creates the area.
-  const HeroArea({super.key});
+  const HeroArea({this.searching = false, super.key});
+
+  /// During a phone search keep the chosen server in reach, above the results.
+  final bool searching;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -56,7 +59,9 @@ class HeroArea extends ConsumerWidget {
 
     final serverName = node == null
         ? (isAuto ? t.home.auto : t.home.noNodeSelected)
-        : label!.text;
+        : isAuto
+            ? t.route.pickedByAuto(name: label!.text)
+            : label!.text;
     final tags = <NodeTag>[
       if (isAuto)
         NodeTag(node == null ? t.route.autoWaiting : t.route.autoPicked),
@@ -105,55 +110,57 @@ class HeroArea extends ConsumerWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Padding(
-          padding: EdgeInsets.fromLTRB(
-            spacing.s4,
-            spacing.s2,
-            spacing.s4,
-            spacing.s0,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              if (tunnelUp)
-                MetricsStrip(
-                  compact: true,
-                  uplink: traffic?.uplink ?? 0,
-                  downlink: traffic?.downlink ?? 0,
-                  session: _sessionOf(status, now),
-                  isActive: true,
-                  uplinkLabel: t.metrics.up,
-                  sessionLabel: t.metrics.time,
-                  downlinkLabel: t.metrics.down,
-                  uplinkTotal: traffic?.uplinkTotal ?? 0,
-                  downlinkTotal: traffic?.downlinkTotal ?? 0,
-                  totalLabel: (value) => t.metrics.total(value: value),
-                )
-              else
-                Semantics(
-                  container: true,
-                  child: Text(
-                    _hint(connectState, t, hasServers: nodes.isNotEmpty),
-                    textAlign: TextAlign.center,
-                    style: type.body.copyWith(color: colors.textSecondary),
+        if (!searching) ...[
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              spacing.s4,
+              spacing.s2,
+              spacing.s4,
+              spacing.s0,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                if (tunnelUp)
+                  MetricsStrip(
+                    compact: true,
+                    uplink: traffic?.uplink ?? 0,
+                    downlink: traffic?.downlink ?? 0,
+                    session: _sessionOf(status, now),
+                    isActive: true,
+                    uplinkLabel: t.metrics.up,
+                    sessionLabel: t.metrics.time,
+                    downlinkLabel: t.metrics.down,
+                    uplinkTotal: traffic?.uplinkTotal ?? 0,
+                    downlinkTotal: traffic?.downlinkTotal ?? 0,
+                    totalLabel: (value) => t.metrics.total(value: value),
+                  )
+                else
+                  Semantics(
+                    container: true,
+                    child: Text(
+                      _hint(connectState, t, hasServers: nodes.isNotEmpty),
+                      textAlign: TextAlign.center,
+                      style: type.body.copyWith(color: colors.textSecondary),
+                    ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
-        ),
-        SizedBox(height: spacing.s4),
-        Padding(
-          padding: EdgeInsets.symmetric(horizontal: spacing.s4),
-          child: _MainAction(
-            state: connectState,
-            onPressed:
-                nodes.isNotEmpty || tunnelUp || connectState.isTransitional
-                    ? () => _toggle(ref)
-                    : null,
+          SizedBox(height: spacing.s4),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: spacing.s4),
+            child: _MainAction(
+              state: connectState,
+              onPressed:
+                  nodes.isNotEmpty || tunnelUp || connectState.isTransitional
+                      ? () => _toggle(ref)
+                      : null,
+            ),
           ),
-        ),
-        SizedBox(height: spacing.s4),
+          SizedBox(height: spacing.s4),
+        ],
         Padding(
           padding: EdgeInsets.symmetric(horizontal: spacing.s4),
           child: ConnectionRoute(
@@ -181,7 +188,7 @@ class HeroArea extends ConsumerWidget {
             internetStatus: internetStatus,
             internetTone: internetTone,
             checkLabel: t.route.check,
-            onCheck: tunnelUp ? () => _check(ref) : null,
+            onCheck: tunnelUp && !searching ? () => _check(ref) : null,
             isChecking: isChecking,
             breakAt: breakAt,
           ),

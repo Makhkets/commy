@@ -72,7 +72,7 @@ sealed class TunnelStatus {
 | Таблица | Поля | Заметки |
 |---|---|---|
 | `profiles` | id, name, source_type, secret_ref, last_updated_at, auto_update_every, info_json, is_active | `secret_ref` — **ключ** в secure storage, а не сам URL |
-| `nodes` | id, profile_id, tag, protocol, host, port, group_name, transport_json, secret_ref, latency_ms, tested_at | То же: креды по ссылке |
+| `nodes` | id, subscription_id, group_id, name, protocol, host, port, country_code, sort_index, public_params_json, secret_ref, latency_micros, last_checked_at, is_favorite | То же: креды по ссылке |
 | `routing_policies` | id, name, mode, rules_json, dns_json, is_active | |
 | `app_rules` | policy_id, identifier, mode | `identifier` = package (Android) / путь exe (Windows) |
 | `traffic_daily` | day, profile_id, up_bytes, down_bytes | Агрегат для графика; сырые соединения не храним |
@@ -126,6 +126,13 @@ storage, а не в колонку: наблюдение верное, выво�
 Drift-миграции нумерованные, вперёд-только. На каждую — тест, который открывает
 БД предыдущей версии и проверяет, что данные пережили переезд. Пользователь VPN-
 клиента, потерявший все профили после обновления, — потерянный пользователь.
+
+В версии 2 у подписки появился `recovery_json` (ADR-0019). Версия 3
+добавляет `nodes.is_favorite` с начальным значением «нет». Отметка
+принадлежит локальному узлу и сохраняется при обновлении его адресных
+данных с тем же идентификатором. Удаление узла удаляет и отметку.
+Полная резервная копия переносит избранное, старые копии читаются без
+отметок. В ссылку для обмена и в конфиг ядра это поле не попадает.
 
 ---
 

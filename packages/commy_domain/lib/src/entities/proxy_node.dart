@@ -30,6 +30,7 @@ class ProxyNode {
     this.latency,
     this.lastCheckedAt,
     this.sortIndex = 0,
+    this.isFavorite = false,
     this.params = const <String, Object?>{},
   });
 
@@ -46,6 +47,7 @@ class ProxyNode {
         latency: JsonRead.durationOrNull(json, 'latencyMicros'),
         lastCheckedAt: JsonRead.dateTimeOrNull(json, 'lastCheckedAt'),
         sortIndex: JsonRead.integerOr(json, 'sortIndex', orElse: 0),
+        isFavorite: JsonRead.boolean(json, 'isFavorite', orElse: false),
         params: JsonRead.objectOrEmpty(json, 'params'),
       );
 
@@ -114,6 +116,9 @@ class ProxyNode {
   /// Position inside its subscription or group. Panels have an order; keep it.
   final int sortIndex;
 
+  /// A local bookmark, independent of the panel and of the active server.
+  final bool isFavorite;
+
   /// Protocol-specific fields. Never mutate the map in place.
   final Map<String, Object?> params;
 
@@ -151,6 +156,7 @@ class ProxyNode {
     Object? latency = Sentinel.unset,
     Object? lastCheckedAt = Sentinel.unset,
     int? sortIndex,
+    bool? isFavorite,
     Map<String, Object?>? params,
   }) {
     return ProxyNode(
@@ -175,6 +181,7 @@ class ProxyNode {
           ? this.lastCheckedAt
           : lastCheckedAt as DateTime?,
       sortIndex: sortIndex ?? this.sortIndex,
+      isFavorite: isFavorite ?? this.isFavorite,
       params: params ?? this.params,
     );
   }
@@ -192,6 +199,7 @@ class ProxyNode {
         'latencyMicros': latency?.inMicroseconds,
         'lastCheckedAt': lastCheckedAt?.toIso8601String(),
         'sortIndex': sortIndex,
+        'isFavorite': isFavorite,
         'params': params,
       };
 
@@ -210,6 +218,7 @@ class ProxyNode {
           other.latency == latency &&
           other.lastCheckedAt == lastCheckedAt &&
           other.sortIndex == sortIndex &&
+          other.isFavorite == isFavorite &&
           Structural.mapEquals(other.params, params);
 
   @override
@@ -225,6 +234,7 @@ class ProxyNode {
         latency,
         lastCheckedAt,
         sortIndex,
+        isFavorite,
         Structural.mapHash(params),
       );
 

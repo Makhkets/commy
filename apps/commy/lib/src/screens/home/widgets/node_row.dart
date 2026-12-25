@@ -65,6 +65,7 @@ class NodeRow extends ConsumerWidget {
       isLive: status is TunnelConnected || status is TunnelChecking,
       isReachable: node.latency != null || node.lastCheckedAt == null,
       offlineSemanticLabel: t.a11y.offline,
+      favoriteLabel: node.isFavorite ? t.node.favoriteLabel : null,
       onTap: () {
         unawaited(
           ref.read(tunnelControllerProvider.notifier).selectNode(node),

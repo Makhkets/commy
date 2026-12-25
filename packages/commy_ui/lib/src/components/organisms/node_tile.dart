@@ -21,6 +21,7 @@ class NodeTile extends StatelessWidget {
     this.isLive = true,
     this.isReachable = true,
     this.offlineSemanticLabel,
+    this.favoriteLabel,
     this.onTap,
     this.onLongPress,
     super.key,
@@ -84,6 +85,9 @@ class NodeTile extends StatelessWidget {
 
   /// Announced for the offline glyph shown when [isReachable] is false.
   final String? offlineSemanticLabel;
+
+  /// When present, a small star identifies a bookmarked server.
+  final String? favoriteLabel;
 
   /// Tap handler. Selecting a node is what this row is for.
   final VoidCallback? onTap;
@@ -170,12 +174,27 @@ class NodeTile extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
                             children: <Widget>[
-                              Text(
-                                name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: type.captionStrong
-                                    .copyWith(color: nameColor),
+                              Row(
+                                children: <Widget>[
+                                  Flexible(
+                                    child: Text(
+                                      name,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: type.captionStrong
+                                          .copyWith(color: nameColor),
+                                    ),
+                                  ),
+                                  if (favoriteLabel != null) ...<Widget>[
+                                    SizedBox(width: spacing.s1),
+                                    Icon(
+                                      CommyIcons.favorite,
+                                      semanticLabel: favoriteLabel,
+                                      size: CommySizes.iconInline,
+                                      color: metaColor,
+                                    ),
+                                  ],
+                                ],
                               ),
                               if (descriptors.isNotEmpty)
                                 NodeTagLine(

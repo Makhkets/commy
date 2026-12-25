@@ -61,6 +61,14 @@ abstract final class CommyIcons {
   static const IconData power =
       IconData(0xe140, fontFamily: _family, fontPackage: _package); // power
 
+  /// A bookmarked server, or the favorite servers filter.
+  static const IconData favorite =
+      IconData(0xe176, fontFamily: _family, fontPackage: _package); // star
+
+  /// Remove a bookmark.
+  static const IconData unfavorite =
+      IconData(0xe2b0, fontFamily: _family, fontPackage: _package); // starOff
+
   /// Search.
   static const IconData search =
       IconData(0xe151, fontFamily: _family, fontPackage: _package); // search

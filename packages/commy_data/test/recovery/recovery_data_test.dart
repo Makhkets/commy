@@ -147,7 +147,7 @@ void main() {
 
       final rows = await database.select(database.subscriptionRows).get();
 
-      expect(database.schemaVersion, 2);
+      expect(database.schemaVersion, CommyDatabase.currentSchemaVersion);
       expect(rows.single.name, 'Old card');
       expect(rows.single.recoveryJson, isNull);
       final columns =

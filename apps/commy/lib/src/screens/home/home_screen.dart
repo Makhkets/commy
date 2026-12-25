@@ -12,6 +12,7 @@ import 'package:commy/src/screens/home/widgets/list_card.dart';
 import 'package:commy/src/screens/home/widgets/list_toolbar.dart';
 import 'package:commy/src/screens/home/widgets/node_picker_sheet.dart';
 import 'package:commy/src/screens/home/widgets/node_row.dart';
+import 'package:commy/src/screens/home/widgets/node_search_empty.dart';
 import 'package:commy/src/screens/home/widgets/subscription_section.dart';
 import 'package:commy/src/screens/import/import_result_panel.dart';
 import 'package:commy/src/screens/import/import_sheet.dart';
@@ -109,67 +110,90 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     // them is what keeps the hero from being drawn twice — or nowhere.
     final apart = _fitsDetailPane(context) && _hasServers(nodes, subscriptions);
 
-    return AdaptiveScaffold(
-      destinations: AppSection.destinationsFor(t),
-      selectedIndex: AppSection.home.index,
-      onDestinationSelected: (index) => AppSection.select(context, index),
-      appBar: CommyAppBar(
-        title: t.app.wordmark,
-        leading: <Widget>[
-          // Only where there is no rail to carry it. docs/05-ux-flows.md gives
-          // the header the sections below 600 dp and the navigation everything
-          // from 600 up, so a cog drawn at both would be two doors into one
-          // room in the same frame. The `+` in `actions` has no such twin —
-          // outside the first-run view it is the only way into import — and
-          // stays at every width.
-          if (context.layoutSize.isCompact)
+    final canSearch = (nodes.value?.length ?? 0) > 1;
+    final searching = canSearch && !apart && _showSearch;
+    // The scaffold consumes the keyboard inset before building its body.
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
+    ref.listen<AsyncValue<List<ProxyNode>>>(nodesProvider, (_, next) {
+      if (_showSearch && next.hasValue && next.requireValue.length < 2) {
+        setState(() => _showSearch = false);
+      }
+    });
+
+    return PopScope(
+      canPop: !searching,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && searching) {
+          setState(() => _showSearch = false);
+        }
+      },
+      child: AdaptiveScaffold(
+        destinations: AppSection.destinationsFor(t),
+        selectedIndex: AppSection.home.index,
+        onDestinationSelected: (index) => AppSection.select(context, index),
+        appBar: CommyAppBar(
+          title: t.app.wordmark,
+          leading: <Widget>[
+            // Wider screens have settings in the navigation rail.
+            if (context.layoutSize.isCompact)
+              CommyIconButton(
+                icon: CommyIcons.settings,
+                semanticLabel: t.a11y.settings,
+                tooltip: t.settings.title,
+                onPressed: () => context.go(AppRoutes.settings),
+              ),
+          ],
+          actions: <Widget>[
+            if (canSearch && !apart)
+              CommyIconButton(
+                icon: searching ? CommyIcons.close : CommyIcons.search,
+                semanticLabel:
+                    searching ? t.home.search.close : t.common.search,
+                tooltip: searching ? t.home.search.close : t.common.search,
+                onPressed: () => setState(() => _showSearch = !_showSearch),
+              ),
             CommyIconButton(
-              icon: CommyIcons.settings,
-              semanticLabel: t.a11y.settings,
-              tooltip: t.settings.title,
-              onPressed: () => context.go(AppRoutes.settings),
+              icon: CommyIcons.add,
+              semanticLabel: t.a11y.addServer,
+              tooltip: t.import.title,
+              onPressed: () => _openImport(context, ref),
             ),
-        ],
-        actions: <Widget>[
-          if ((nodes.value?.length ?? 0) > 1)
-            CommyIconButton(
-              icon: CommyIcons.search,
-              semanticLabel: t.common.search,
-              onPressed: () => setState(() => _showSearch = !_showSearch),
-            ),
-          CommyIconButton(
-            icon: CommyIcons.add,
-            semanticLabel: t.a11y.addServer,
-            tooltip: t.import.title,
-            onPressed: () => _openImport(context, ref),
-          ),
-        ],
-      ),
-      detail: apart ? const _ConnectionPane() : null,
-      body: AsyncSection<List<ProxyNode>>(
-        value: nodes,
-        skeleton: const _HomeSkeleton(),
-        onRetry: () => ref.invalidate(nodesProvider),
-        // The section's own context is deliberately not used below: an import
-        // that lands a server replaces the first-run view with the list, and
-        // the sheet that reports that import has to be presented by something
-        // that outlives it. This screen's context does; the builder's may not.
-        builder: (_, all) {
-          final subs = subscriptions.value ?? const <Subscription>[];
-          if (all.isEmpty && subs.isEmpty) {
-            return FirstRunView(
-              onImportFile: () => unawaited(_importFile(context)),
-              onPasteAndConnect: (text) =>
-                  unawaited(_pasteAndConnect(context, text)),
+          ],
+        ),
+        detail: apart ? const _ConnectionPane() : null,
+        body: AsyncSection<List<ProxyNode>>(
+          value: nodes,
+          skeleton: const _HomeSkeleton(),
+          onRetry: () => ref.invalidate(nodesProvider),
+          // Use the screen's context to report an import. Its first-run
+          // child disappears as soon as the first server lands.
+          builder: (_, all) {
+            return AsyncSection<List<Subscription>>(
+              value: subscriptions,
+              skeleton: const _HomeSkeleton(),
+              onRetry: () => ref.invalidate(subscriptionsProvider),
+              builder: (_, subs) {
+                if (all.isEmpty && subs.isEmpty) {
+                  return FirstRunView(
+                    onImportFile: () => unawaited(_importFile(context)),
+                    onPasteAndConnect: (text) =>
+                        unawaited(_pasteAndConnect(context, text)),
+                  );
+                }
+                return _HomeContent(
+                  subscriptions: subs,
+                  nodes: all,
+                  hasConnectionPane: apart,
+                  keyboard: keyboard,
+                  showSearch: searching || apart,
+                  onChosen: searching
+                      ? () => setState(() => _showSearch = false)
+                      : null,
+                );
+              },
             );
-          }
-          return _HomeContent(
-            subscriptions: subs,
-            nodes: all,
-            hasConnectionPane: apart,
-            showSearch: _showSearch,
-          );
-        },
+          },
+        ),
       ),
     );
   }
@@ -262,6 +286,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 }
 
+/// Opens the paste sheet with what the clipboard holds, or empty when it
+/// holds nothing the app may read — the sheet has its own paste button.
+Future<void> _pasteFromClipboard(BuildContext context, WidgetRef ref) async {
+  final read = await ref.read(clipboardProvider).read();
+  if (!context.mounted) {
+    return;
+  }
+  final text = read.valueOrNull?.trim() ?? '';
+  await PasteSheet.show(context, initialText: text.isEmpty ? null : text);
+}
+
 /// Whether the shell will really put a detail pane beside the body here.
 ///
 /// `MobileShell` ignores `detail` outright, and both wide shells drop it
@@ -277,17 +312,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 ///
 /// Both answers are pinned in `adaptive_layout_test.dart`, so a change to the
 /// shell's own rule fails a test here instead of losing the disc quietly.
-/// Opens the paste sheet with what the clipboard holds, or empty when it
-/// holds nothing the app may read — the sheet has its own paste button.
-Future<void> _pasteFromClipboard(BuildContext context, WidgetRef ref) async {
-  final read = await ref.read(clipboardProvider).read();
-  if (!context.mounted) {
-    return;
-  }
-  final text = read.valueOrNull?.trim() ?? '';
-  await PasteSheet.show(context, initialText: text.isEmpty ? null : text);
-}
-
 bool _fitsDetailPane(BuildContext context) {
   final layout = context.layoutSize;
   if (layout.isCompact) {
@@ -314,7 +338,7 @@ bool _hasServers(
   AsyncValue<List<ProxyNode>> nodes,
   AsyncValue<List<Subscription>> subscriptions,
 ) {
-  if (nodes.hasError) {
+  if (nodes.hasError || subscriptions.hasError || !subscriptions.hasValue) {
     return false;
   }
   final all = nodes.value;
@@ -468,133 +492,229 @@ class _TunnelFailureBanner extends ConsumerWidget {
       failure is CoreCrashedFailure || failure is UnknownFailure;
 }
 
-/// The connected-state body: hero area, an error if there is one, the list.
-///
-/// With a connection pane beside it the first two are already on screen and
-/// this is the list alone. The order of the single column is untouched by
-/// that: hero, the Auto row, the failure banner, the toolbar, the cards.
-class _HomeContent extends ConsumerWidget {
+/// The search belongs to this screen. Leaving the library or losing the
+/// last choice must never leave an invisible filter on the remaining row.
+class _HomeContent extends ConsumerStatefulWidget {
   const _HomeContent({
     required this.subscriptions,
     required this.nodes,
     required this.hasConnectionPane,
+    required this.keyboard,
     required this.showSearch,
+    required this.onChosen,
   });
 
   final List<Subscription> subscriptions;
   final List<ProxyNode> nodes;
-
-  /// Whether the connection is already drawn beside this list.
   final bool hasConnectionPane;
+  final bool keyboard;
   final bool showSearch;
+  final VoidCallback? onChosen;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_HomeContent> createState() => _HomeContentState();
+}
+
+class _HomeContentState extends ConsumerState<_HomeContent> {
+  final _scroll = ScrollController();
+  String _query = '';
+  bool _favoritesOnly = false;
+
+  @override
+  void didUpdateWidget(_HomeContent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.showSearch || widget.nodes.length < 2) {
+      _reset();
+    }
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _reset() {
+    _query = '';
+    _favoritesOnly = false;
+  }
+
+  void _changeFilter(VoidCallback change) {
+    if (_scroll.hasClients) {
+      _scroll.jumpTo(0);
+    }
+    setState(change);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final t = Translations.of(context);
     final spacing = context.spacing;
-    final filter = ref.watch(nodeFilterProvider);
-    final manual = filter.apply(ref.watch(manualNodesProvider));
-    final activeId = ref.watch(activeNodeIdProvider);
-    // The same condition the configuration builder applies: with one server
-    // there is no group in the document, so there is nothing to offer — and
-    // nothing to search or order either.
+    final nodes = widget.nodes;
+    final subscriptions = widget.subscriptions;
     final hasChoice = nodes.length > 1;
-    // Counted across every list at once so the footer states one number the
-    // user can check against, rather than one per card.
+    final search = hasChoice && widget.showSearch;
+    final filter = ref.watch(nodeFilterProvider).search(
+          _query,
+          favoritesOnly: _favoritesOnly,
+        );
+    final activeId = ref.watch(activeNodeIdProvider);
+    final byOwner = <String?, List<ProxyNode>>{};
+    for (final node in nodes) {
+      (byOwner[node.subscriptionId] ??= []).add(node);
+    }
+    final manual = filter.apply(byOwner[null] ?? const <ProxyNode>[]);
     final hidden = filter.hiddenUnavailable(nodes);
+    final showAuto = hasChoice && !filter.isSearching;
+    final autoInside = subscriptions.length == 1 && byOwner[null] == null;
+    final rows = <WidgetBuilder>[];
+    final keyboard = widget.keyboard;
+    // Keep the search results above the keyboard on a short phone. The
+    // controls return as soon as the user finishes typing.
+    if (!widget.hasConnectionPane && !(search && keyboard)) {
+      rows
+        ..add((_) => HeroArea(searching: search))
+        ..add((_) => const _TunnelFailureBanner());
+    }
+    if (showAuto && !autoInside) {
+      rows
+        ..add(
+          (_) => ListCard(
+            child: Padding(
+              padding: EdgeInsets.symmetric(vertical: spacing.s1),
+              child: const AutoRow(),
+            ),
+          ),
+        )
+        ..add((_) => SizedBox(height: spacing.s4));
+    }
 
-    // One card per subscription, each with its own slice of the list. While
-    // a search is on, a card with no match is left out: the user is looking
-    // for a server, and a panel header with nothing under it is not an answer.
-    final cards = <Widget>[];
+    // Only the visible rows build NodeTiles, resolve tags or listen to the
+    // tunnel. In particular a 1,000-server subscription is not one Column.
+    void addServers(List<ProxyNode> servers) {
+      for (final node in servers) {
+        rows.add(
+          (_) => ListCard.row(
+            key: ValueKey(node.id),
+            endsGroup: identical(node, servers.last),
+            child: NodeRow(
+              node: node,
+              isActive: node.id == activeId,
+              onChosen: widget.onChosen,
+            ),
+          ),
+        );
+      }
+    }
+
     var shown = manual.length;
     for (final subscription in subscriptions) {
-      final own = filter.apply(<ProxyNode>[
-        for (final node in nodes)
-          if (node.subscriptionId == subscription.id) node,
-      ]);
+      final all = byOwner[subscription.id] ?? const <ProxyNode>[];
+      final own = filter.apply(all, subscriptionName: subscription.name);
       shown += own.length;
       if (filter.isSearching && own.isEmpty) {
         continue;
       }
-      cards
-        ..add(
-          ListCard.inset(
-            child: SubscriptionSection(
-              subscription: subscription,
-              nodes: own,
-              includeAuto:
-                  hasChoice && subscriptions.length == 1 && manual.isEmpty,
-            ),
+      final expanded = filter.isSearching || !subscription.isCollapsed;
+      final includeAuto = showAuto && autoInside && expanded;
+      rows.add(
+        (_) => ListCard.inset(
+          key: ValueKey(subscription.id),
+          child: SubscriptionSection(
+            subscription: subscription,
+            nodes: own,
+            allNodes: all,
+            filtering: filter.isSearching,
+            hasFollowingRows: includeAuto || (expanded && own.isNotEmpty),
           ),
-        )
-        ..add(SizedBox(height: spacing.s4));
+        ),
+      );
+      if (includeAuto) {
+        rows.add(
+          (_) => ListCard.row(
+            endsGroup: own.isEmpty,
+            child: const AutoRow(),
+          ),
+        );
+      }
+      if (expanded) {
+        addServers(own);
+      }
+      rows.add((_) => SizedBox(height: spacing.s4));
     }
-
-    return ListView(
-      padding: EdgeInsets.only(bottom: spacing.s10),
-      children: <Widget>[
-        // The two that move: with a pane beside it the list starts at the
-        // Auto row. Without one the order is the phone's — hero, failure
-        // banner, Auto row, toolbar, cards: the banner that explains a
-        // broken route sits right under it, not below a row of servers.
-        if (!hasConnectionPane) ...<Widget>[
-          const HeroArea(),
-          const _TunnelFailureBanner(),
-        ],
-        if (hasChoice &&
-            (subscriptions.length != 1 || manual.isNotEmpty)) ...<Widget>[
-          ListCard(
-            children: <Widget>[
-              // The row's own inset is `space/1` vertically and `space/2`
-              // sideways; this evens the plate's distance to every edge.
-              Padding(
-                padding: EdgeInsets.symmetric(vertical: spacing.s1),
-                child: const AutoRow(),
-              ),
-            ],
-          ),
-          SizedBox(height: spacing.s4),
-        ],
-        if (hasChoice &&
-            (hasConnectionPane ||
-                showSearch ||
-                filter.isSearching)) ...<Widget>[
-          const ListToolbar(),
-          SizedBox(height: spacing.s4),
-        ],
-        ...cards,
-        if (manual.isNotEmpty)
-          ListCard(
-            children: <Widget>[
+    if (manual.isNotEmpty) {
+      rows.add(
+        (_) => ListCard(
+          endsGroup: false,
+          child: Column(
+            children: [
               GroupHeader(
                 title: t.home.manualGroup,
                 subtitle: t.home.manualGroupSubtitle,
               ),
-              Padding(
-                padding: EdgeInsets.symmetric(vertical: spacing.s1),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    for (final node in manual)
-                      NodeRow(node: node, isActive: node.id == activeId),
-                  ],
-                ),
-              ),
+              SizedBox(height: spacing.s1),
             ],
           ),
-        // A search that matched nothing is the one empty state this screen
-        // did not have, and it gets the action every other one has.
-        if (filter.isSearching && shown == 0)
-          EmptyState(
-            icon: CommyIcons.search,
-            title: t.home.search.nothing,
-            message: t.home.search.nothingBody,
-            actionLabel: t.home.search.clear,
-            onAction: ref.read(nodeQueryProvider.notifier).clear,
-          ),
-        if (hidden > 0) _HiddenFooter(count: hidden),
-      ],
+        ),
+      );
+      addServers(manual);
+    }
+    if (filter.isSearching && shown == 0) {
+      rows.add(
+        (_) => NodeSearchEmpty(
+          favoritesOnly: _favoritesOnly,
+          hasFavorites: nodes.any((node) => node.isFavorite),
+          onClear: () => _changeFilter(_reset),
+        ),
+      );
+    }
+    if (hidden > 0) {
+      rows.add(
+        (_) => _HiddenFooter(count: hidden, allHidden: hidden == nodes.length),
+      );
+    }
+
+    final list = ListView.builder(
+      controller: _scroll,
+      padding: EdgeInsets.only(bottom: spacing.s10),
+      itemCount: rows.length,
+      itemBuilder: (context, index) => rows[index](context),
+    );
+    if (!search) {
+      return list;
+    }
+    final toolbar = Padding(
+      padding: EdgeInsets.only(
+        top: keyboard ? 0 : spacing.s2,
+        bottom: keyboard ? spacing.s1 : spacing.s3,
+      ),
+      child: ListToolbar(
+        query: _query,
+        autofocus: !widget.hasConnectionPane,
+        favoritesOnly: _favoritesOnly,
+        onQueryChanged: (value) => _changeFilter(() => _query = value),
+        onToggleFavorites: () =>
+            _changeFilter(() => _favoritesOnly = !_favoritesOnly),
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Keep a result reachable even in landscape with the IME open.
+        final room = constraints.maxHeight - CommySizes.minTapTarget;
+        return Column(
+          children: [
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: room < CommySizes.minTapTarget
+                    ? constraints.maxHeight / 2
+                    : room,
+              ),
+              child: SingleChildScrollView(primary: false, child: toolbar),
+            ),
+            Expanded(child: list),
+          ],
+        );
+      },
     );
   }
 }
@@ -605,7 +725,9 @@ class _HomeContent extends ConsumerWidget {
 /// import lost half the servers. The count is shown with the way to undo it,
 /// on the screen where the absence is noticed rather than in settings.
 class _HiddenFooter extends ConsumerWidget {
-  const _HiddenFooter({required this.count});
+  const _HiddenFooter({required this.count, required this.allHidden});
+
+  final bool allHidden;
 
   final int count;
 
@@ -620,7 +742,9 @@ class _HiddenFooter extends ConsumerWidget {
         children: <Widget>[
           Expanded(
             child: Text(
-              t.home.hiddenCount(count: count),
+              allHidden
+                  ? t.home.search.hidden
+                  : t.home.hiddenCount(count: count),
               style: context.typography.caption.copyWith(
                 color: context.colors.textTertiary,
               ),
@@ -655,39 +779,29 @@ class _HomeSkeleton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final spacing = context.spacing;
-    final radii = context.radii;
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: spacing.s4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          SizedBox(height: spacing.s2),
-          CommySkeleton(
-            width: _answerWidth,
-            height: CommySizes.buttonHeightSmall,
-            borderRadius: radii.xsAll,
-          ),
-          SizedBox(height: spacing.s2),
-          const CommySkeleton(width: _hintWidth),
-          SizedBox(height: spacing.s6),
-          const CommySkeleton(width: _hintWidth),
-          SizedBox(height: spacing.s6),
-          const CommySkeleton(width: _answerWidth),
-          SizedBox(height: spacing.s6),
-          const CommySkeleton(width: _hintWidth),
-          SizedBox(height: spacing.s5),
-          CommySkeleton(
-            width: double.infinity,
-            height: CommySizes.buttonHeightLarge,
-            borderRadius: radii.controlAll,
-          ),
-          SizedBox(height: spacing.s6),
-          const Expanded(child: ListSkeleton(hasHeader: true)),
-        ],
+    return SingleChildScrollView(
+      physics: const NeverScrollableScrollPhysics(),
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: spacing.s5),
+        child: Column(
+          children: <Widget>[
+            SizedBox(height: spacing.s4),
+            const CommySkeleton(width: double.infinity),
+            SizedBox(height: spacing.s6),
+            CommySkeleton(
+              width: CommySizes.connectDiameter,
+              height: CommySizes.connectDiameter,
+              borderRadius: context.radii.pillAll,
+            ),
+            SizedBox(height: spacing.s6),
+            const CommySkeleton(width: CommySizes.connectDiameter),
+            SizedBox(height: spacing.s3),
+            const CommySkeleton(width: CommySizes.connectDiameter / 2),
+            SizedBox(height: spacing.s6),
+            const ListSkeleton(hasHeader: true),
+          ],
+        ),
       ),
     );
   }
-
-  static const double _answerWidth = 200;
-  static const double _hintWidth = 140;
 }

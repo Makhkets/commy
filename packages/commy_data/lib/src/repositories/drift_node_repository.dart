@@ -104,7 +104,7 @@ class DriftNodeRepository implements NodeRepository {
       await _db.batch((batch) {
         batch.insertAllOnConflictUpdate(
           _db.nodeRows,
-          owned.map(NodeMapper.toCompanion).toList(),
+          owned.map(_importRow),
         );
       });
     });
@@ -231,13 +231,7 @@ class DriftNodeRepository implements NodeRepository {
             ? (heldElsewhere.contains(node.id)
                 ? node.copyWith(id: ownedId(node.id, subscriptionId))
                 : node)
-            : node.copyWith(
-                id: previous.id,
-                latency: previous.latencyMicros == null
-                    ? null
-                    : Duration(microseconds: previous.latencyMicros!),
-                lastCheckedAt: previous.lastCheckedAt,
-              );
+            : node.copyWith(id: previous.id);
         if (previous != null) {
           reusedIds.add(previous.id);
         }
@@ -263,30 +257,66 @@ class DriftNodeRepository implements NodeRepository {
       for (final node in incoming) {
         await _writeSecrets(node);
       }
-      // A drift batch is already atomic — it opens its own transaction — so the
-      // delete and the inserts go in one, rather than a batch nested inside an
-      // explicit transaction.
+      // Keep surviving rows in place. A bookmark or a measurement can
+      // change while the keystore writes above are in flight. Updating only
+      // panel-owned fields leaves that newer local state intact. Drift runs
+      // the entire batch in one transaction, including all removals.
       await _db.batch((batch) {
-        batch
-          ..deleteWhere<$NodeRowsTable, NodeRow>(
+        for (final id in droppedIds) {
+          batch.deleteWhere<$NodeRowsTable, NodeRow>(
             _db.nodeRows,
-            (table) => table.subscriptionId.equals(subscriptionId),
-          )
-          // Last write wins, exactly as in `upsertAll`. The delete above has
-          // already taken every row of this subscription, and a node another
-          // owner holds was moved to its own id above, so the only conflict
-          // left is one payload naming a row twice — and the fold above has
-          // settled which of the two the user should end up with.
-          ..insertAllOnConflictUpdate(
-            _db.nodeRows,
-            incoming.map(NodeMapper.toCompanion).toList(),
+            (table) =>
+                table.subscriptionId.equals(subscriptionId) &
+                table.id.equals(id),
           );
+        }
+        batch.insertAllOnConflictUpdate(
+          _db.nodeRows,
+          incoming.map(
+            (node) => _importRow(
+              node,
+              keepMeasurement: reusedIds.contains(node.id),
+            ),
+          ),
+        );
       });
       // Deliberately not fatal. The refresh has already committed; failing it
       // now would tell the user their subscription did not update when it did.
       // What is left behind is an unreachable blob in the keystore, which is
       // litter rather than a leak, and it is overwritten if the node returns.
       await _secrets.deleteNodeParamsAll(droppedIds);
+    });
+  }
+
+  /// A repeated paste and a panel refresh have no say over a bookmark.
+  /// Only a complete library restore writes every column from the backup.
+  static NodeRowsCompanion _importRow(
+    ProxyNode node, {
+    bool keepMeasurement = false,
+  }) =>
+      NodeMapper.toCompanion(node).copyWith(
+        isFavorite: const Value.absent(),
+        latencyMicros: keepMeasurement ||
+                (node.lastCheckedAt == null && node.latency == null)
+            ? const Value.absent()
+            : Value(node.latency?.inMicroseconds),
+        lastCheckedAt: keepMeasurement || node.lastCheckedAt == null
+            ? const Value.absent()
+            : Value(node.lastCheckedAt),
+      );
+
+  @override
+  Future<Result<void, CommyFailure>> setFavorite({
+    required String id,
+    required bool isFavorite,
+  }) {
+    return StorageGuard.runVoid(() async {
+      final updated = await (_db.update(_db.nodeRows)
+            ..where((table) => table.id.equals(id)))
+          .write(NodeRowsCompanion(isFavorite: Value(isFavorite)));
+      if (updated == 0) {
+        throw StateError('The server no longer exists');
+      }
     });
   }
 

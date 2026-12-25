@@ -5,6 +5,7 @@
 library;
 
 import 'package:commy/src/di/repository_providers.dart';
+import 'package:commy/src/widgets/node_descriptors.dart';
 import 'package:commy_config/commy_config.dart';
 import 'package:commy_domain/commy_domain.dart';
 import 'package:flutter/foundation.dart';
@@ -20,10 +21,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 /// falls back to, or end up in the generated document. What the panel actually
 /// said is [panelNoticesProvider].
 final nodesProvider = StreamProvider<List<ProxyNode>>((ref) {
-  return ref
-      .watch(nodeRepositoryProvider)
-      .watchAll()
-      .map(PanelNotice.servers);
+  return ref.watch(nodeRepositoryProvider).watchAll().map(PanelNotice.servers);
 });
 
 /// Every stored row, including the ones that are messages rather than servers.
@@ -109,7 +107,6 @@ final nodeFilterProvider = Provider<NodeFilter>((ref) {
   return NodeFilter(
     hideUnavailable: settings?.hideUnavailable ?? false,
     sort: settings?.nodeSort ?? NodeSort.panel,
-    query: ref.watch(nodeQueryProvider),
   );
 });
 
@@ -117,25 +114,6 @@ final nodeFilterProvider = Provider<NodeFilter>((ref) {
 final nodeSortProvider = Provider<NodeSort>((ref) {
   return ref.watch(settingsProvider).value?.nodeSort ?? NodeSort.panel;
 });
-
-/// The text in the search field above the lists; empty when there is none.
-///
-/// A provider rather than field state so that every card, the "nothing found"
-/// state and the field itself read one value — and so that a reset from that
-/// state reaches the field.
-final nodeQueryProvider = NotifierProvider<NodeQuery, String>(NodeQuery.new);
-
-/// Holds the search text.
-class NodeQuery extends Notifier<String> {
-  @override
-  String build() => '';
-
-  /// Replaces the text. Surrounding whitespace is not part of a search.
-  void write(String value) => state = value.trim();
-
-  /// Drops the text.
-  void clear() => state = '';
-}
 
 /// Decides which servers a list shows, and in what order.
 @immutable
@@ -145,6 +123,7 @@ class NodeFilter {
     required this.hideUnavailable,
     this.sort = NodeSort.panel,
     this.query = '',
+    this.favoritesOnly = false,
   });
 
   /// Whether servers that failed their last probe are dropped.
@@ -156,8 +135,19 @@ class NodeFilter {
   /// What the user typed into the search field; empty for no search.
   final String query;
 
+  /// Whether to limit the list to locally bookmarked servers.
+  final bool favoritesOnly;
+
+  /// Search state belongs to the surface that owns its field.
+  NodeFilter search(String text, {required bool favoritesOnly}) => NodeFilter(
+        hideUnavailable: hideUnavailable,
+        sort: sort,
+        query: text.trim().toLowerCase(),
+        favoritesOnly: favoritesOnly,
+      );
+
   /// Whether a search is narrowing the lists.
-  bool get isSearching => query.isNotEmpty;
+  bool get isSearching => query.isNotEmpty || favoritesOnly;
 
   /// Whether [node] answered its last probe, or has not been asked yet.
   ///
@@ -167,34 +157,62 @@ class NodeFilter {
   static bool isReachable(ProxyNode node) =>
       node.latency != null || node.lastCheckedAt == null;
 
-  /// Whether [node] matches the search text.
-  ///
-  /// Name and host are searched as substrings. The country code has to match
-  /// whole: "de" is a country, not two letters that happen to sit inside
-  /// "Amsterdam".
-  ///
-  /// The code is the one the row draws its flag from — [NodeLabel] — so a
-  /// server a panel marked with nothing but a flag emoji is still found by
-  /// typing its country.
-  bool matches(ProxyNode node) {
-    if (query.isEmpty) {
+  /// Match displayed names, addresses, country codes and transport tags.
+  /// Multiple terms narrow the result and never inspect credentials.
+  bool matches(ProxyNode node, {String? subscriptionName}) {
+    return _matches(node, subscriptionName, _terms);
+  }
+
+  static final _space = RegExp(r'\s+');
+
+  List<String> get _terms =>
+      query.isEmpty ? const [] : query.toLowerCase().split(_space);
+
+  bool _matches(ProxyNode node, String? subscriptionName, List<String> terms) {
+    if (favoritesOnly && !node.isFavorite) {
+      return false;
+    }
+    if (terms.isEmpty) {
       return true;
     }
-    final needle = query.toLowerCase();
-    return node.name.toLowerCase().contains(needle) ||
-        node.host.toLowerCase().contains(needle) ||
-        NodeLabel.of(node).countryCode?.toLowerCase() == needle;
+    // A name hit costs no flag parsing or descriptor construction.
+    final name = node.name.toLowerCase();
+    late final host = node.host.toLowerCase();
+    late final owner = subscriptionName?.toLowerCase();
+    late final country = NodeLabel.of(node).countryCode?.toLowerCase();
+    late final tags =
+        NodeDescriptors.of(node).map((tag) => tag.label.toLowerCase()).toSet();
+    return terms.every(
+      (word) =>
+          name.contains(word) ||
+          host.contains(word) ||
+          (owner?.contains(word) ?? false) ||
+          country == word ||
+          tags.contains(word),
+    );
   }
 
   /// Whether [node] is shown.
-  bool isVisible(ProxyNode node) =>
-      (!hideUnavailable || isReachable(node)) && matches(node);
+  bool isVisible(ProxyNode node, {String? subscriptionName}) =>
+      (!hideUnavailable || isReachable(node)) &&
+      matches(node, subscriptionName: subscriptionName);
 
   /// [nodes] with the hidden ones removed, in [sort] order.
-  List<ProxyNode> apply(List<ProxyNode> nodes) {
+  List<ProxyNode> apply(
+    List<ProxyNode> nodes, {
+    String? subscriptionName,
+    Map<String, String> subscriptionNames = const {},
+  }) {
+    final terms = _terms;
     return sort.apply(<ProxyNode>[
       for (final node in nodes)
-        if (isVisible(node)) node,
+        if ((!hideUnavailable || isReachable(node)) &&
+            _matches(
+              node,
+              subscriptionName ?? subscriptionNames[node.subscriptionId],
+              terms,
+            ))
+          node,
     ]);
   }
 
@@ -215,24 +233,12 @@ class NodeFilter {
       other is NodeFilter &&
           other.hideUnavailable == hideUnavailable &&
           other.sort == sort &&
-          other.query == query;
+          other.query == query &&
+          other.favoritesOnly == favoritesOnly;
 
   @override
-  int get hashCode => Object.hash(hideUnavailable, sort, query);
+  int get hashCode => Object.hash(hideUnavailable, sort, query, favoritesOnly);
 }
-
-/// Nodes that came from a paste, a QR code or a file rather than a panel.
-///
-/// The per-subscription split is deliberately **not** a provider family. The
-/// home screen already holds the whole list, and a family would recompute and
-/// re-notify one card per stored subscription on every latency write.
-final manualNodesProvider = Provider<List<ProxyNode>>((ref) {
-  final all = ref.watch(nodesProvider).value ?? const <ProxyNode>[];
-  return <ProxyNode>[
-    for (final node in all)
-      if (!node.isFromSubscription) node,
-  ];
-});
 
 /// The node the user picked, or `null` before the first pick.
 ///

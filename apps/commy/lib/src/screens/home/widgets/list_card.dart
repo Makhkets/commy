@@ -1,55 +1,65 @@
 import 'package:commy_ui/commy_ui.dart';
 import 'package:flutter/material.dart';
 
-/// A block of the server list, inset from the screen's edges and drawn as a
-/// card the way the subscription cards are.
-///
-/// The list used to run from glass to glass: the rows that belong to no
-/// subscription — Auto, servers added by hand — had no card at all, and the
-/// subscription cards, rounded and bordered, sat flush against both edges, so
-/// their corners met the screen and the whole list read as stretched to full
-/// width. Every block now keeps `spacing.s4` from each side, which is the
-/// margin the settings screen has always had.
-///
-/// [ListCard.inset] is for a block that draws its own card — the subscription
-/// card does — and only needs the margin.
+/// One surface on the home screen. A long card is split into siblings in
+/// the outer ListView so off-screen rows have no layout or paint cost.
 class ListCard extends StatelessWidget {
-  /// Creates a card around [children].
-  const ListCard({required List<Widget> this.children, super.key})
-      : child = null;
+  /// One self-contained block, or the top of a group.
+  const ListCard({
+    required this.child,
+    this.endsGroup = true,
+    super.key,
+  })  : startsGroup = true,
+        insetOnly = false;
 
-  /// Insets [child], which already is a card, without drawing another.
-  const ListCard.inset({required Widget this.child, super.key})
-      : children = null;
+  /// The subscription header draws its own surface.
+  const ListCard.inset({required this.child, super.key})
+      : startsGroup = true,
+        endsGroup = true,
+        insetOnly = true;
 
-  /// The rows of the card.
-  final List<Widget>? children;
+  /// A row continuing the surface of an earlier header.
+  const ListCard.row({
+    required this.child,
+    required this.endsGroup,
+    super.key,
+  })  : startsGroup = false,
+        insetOnly = false;
 
-  /// A card of its own, only inset.
-  final Widget? child;
+  /// Content of this part of the list.
+  final Widget child;
+
+  /// Whether this piece owns the top corners.
+  final bool startsGroup;
+
+  /// Whether this piece owns the bottom corners.
+  final bool endsGroup;
+
+  /// Whether the child supplies its own surface.
+  final bool insetOnly;
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
-    final rows = children;
+    final spacing = context.spacing;
+    final corner = context.radii.cardAll.topLeft;
     return Padding(
-      padding: EdgeInsets.symmetric(horizontal: context.spacing.s5),
-      child: rows == null
+      padding: EdgeInsets.symmetric(horizontal: spacing.s5),
+      child: insetOnly
           ? child
           : Container(
-              // The same surface and corner as `SubscriptionCard`, so the
-              // blocks read as one kind of thing — and, like it, no border
-              // and no shadow (docs/04-design-system.md §5).
-              clipBehavior: Clip.antiAlias,
+              clipBehavior:
+                  startsGroup || endsGroup ? Clip.antiAlias : Clip.none,
               decoration: BoxDecoration(
-                color: colors.bgSurface,
-                borderRadius: context.radii.cardAll,
+                color: context.colors.bgSurface,
+                borderRadius: BorderRadius.vertical(
+                  top: startsGroup ? corner : Radius.zero,
+                  bottom: endsGroup ? corner : Radius.zero,
+                ),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: rows,
+              padding: EdgeInsets.only(
+                bottom: !startsGroup && endsGroup ? spacing.s1 : spacing.s0,
               ),
+              child: child,
             ),
     );
   }

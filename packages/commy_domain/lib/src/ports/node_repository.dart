@@ -44,6 +44,12 @@ abstract interface class NodeRepository {
     required List<ProxyNode> nodes,
   });
 
+  /// Changes only the local bookmark, leaving credentials and probes intact.
+  Future<Result<void, CommyFailure>> setFavorite({
+    required String id,
+    required bool isFavorite,
+  });
+
   /// Records the outcome of a latency measurement.
   Future<Result<void, CommyFailure>> updateLatency({
     required String id,

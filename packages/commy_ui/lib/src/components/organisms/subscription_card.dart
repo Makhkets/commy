@@ -102,6 +102,7 @@ class SubscriptionCard extends StatelessWidget {
     this.links = const <SubscriptionCardLink>[],
     this.status = const <Widget>[],
     this.nodes = const <Widget>[],
+    this.hasFollowingRows = false,
     this.isCollapsed = false,
     this.isRefreshing = false,
     this.onRefresh,
@@ -191,6 +192,10 @@ class SubscriptionCard extends StatelessWidget {
   /// from [status] above it.
   final List<Widget> nodes;
 
+  /// The parent list will render the server rows lazily below this header.
+  /// Only the first two corners are rounded in this case.
+  final bool hasFollowingRows;
+
   /// Whether the node rows are folded away. Collapsing lives in the overflow
   /// menu, so this widget only renders the result. [status] stays.
   final bool isCollapsed;
@@ -214,12 +219,15 @@ class SubscriptionCard extends StatelessWidget {
     final radii = context.radii;
     final spacing = context.spacing;
     final shown = isCollapsed ? const <Widget>[] : nodes;
+    final continues = hasFollowingRows && !isCollapsed;
 
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: colors.bgSurface,
-        borderRadius: radii.cardAll,
+        borderRadius: continues
+            ? BorderRadius.vertical(top: radii.cardAll.topLeft)
+            : radii.cardAll,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -252,7 +260,10 @@ class SubscriptionCard extends StatelessWidget {
             CommyDivider(indent: spacing.s4),
             status[index],
           ],
-          if (shown.isNotEmpty) ...<Widget>[
+          if (continues) ...<Widget>[
+            CommyDivider(indent: spacing.s4),
+            SizedBox(height: spacing.s1),
+          ] else if (shown.isNotEmpty) ...<Widget>[
             CommyDivider(indent: spacing.s4),
             Padding(
               padding: EdgeInsets.symmetric(vertical: spacing.s1),
@@ -341,81 +352,103 @@ class _Header extends StatelessWidget {
               top: spacing.s2,
               end: spacing.s1,
             ),
-            child: Row(
-              children: <Widget>[
-                Icon(
-                  health.icon,
-                  size: CommySizes.iconInline,
-                  color: health.tone.foreground(colors),
-                  semanticLabel: healthSemanticLabel,
-                ),
-                SizedBox(width: spacing.s2),
-                Expanded(
-                  child: Semantics(
-                    button: onCollapse != null,
-                    label: collapseLabel,
-                    expanded: !isCollapsed,
-                    child: InkWell(
-                      onTap: onCollapse,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          minHeight: CommySizes.minTapTarget,
-                        ),
-                        child: Row(
-                          children: <Widget>[
-                            Expanded(
-                              child: Text(
-                                name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: type.captionStrong
-                                    .copyWith(color: colors.textPrimary),
-                              ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final title = Row(
+                  children: <Widget>[
+                    Icon(
+                      health.icon,
+                      size: CommySizes.iconInline,
+                      color: health.tone.foreground(colors),
+                      semanticLabel: healthSemanticLabel,
+                    ),
+                    SizedBox(width: spacing.s2),
+                    Expanded(
+                      child: Semantics(
+                        button: onCollapse != null,
+                        label: collapseLabel,
+                        expanded: !isCollapsed,
+                        child: InkWell(
+                          onTap: onCollapse,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              minHeight: CommySizes.minTapTarget,
                             ),
-                            if (onCollapse != null)
-                              Icon(
-                                isCollapsed
-                                    ? CommyIcons.chevronDown
-                                    : CommyIcons.chevronUp,
-                                size: CommySizes.iconInline,
-                                color: colors.textSecondary,
-                              ),
-                          ],
+                            child: Row(
+                              children: <Widget>[
+                                Expanded(
+                                  child: Text(
+                                    name,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: type.captionStrong
+                                        .copyWith(color: colors.textPrimary),
+                                  ),
+                                ),
+                                if (onCollapse != null)
+                                  Icon(
+                                    isCollapsed
+                                        ? CommyIcons.chevronDown
+                                        : CommyIcons.chevronUp,
+                                    size: CommySizes.iconInline,
+                                    color: colors.textSecondary,
+                                  ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ),
-                if (isRefreshing)
-                  SizedBox(
-                    width: CommySizes.iconButtonSize,
-                    height: CommySizes.iconButtonSize,
-                    child: Center(
-                      child: CommySpinner(semanticLabel: refreshLabel),
+                  ],
+                );
+                final actions = <Widget>[
+                  if (isRefreshing)
+                    SizedBox(
+                      width: CommySizes.iconButtonSize,
+                      height: CommySizes.iconButtonSize,
+                      child: Center(
+                        child: CommySpinner(semanticLabel: refreshLabel),
+                      ),
+                    )
+                  else if (onRefresh != null)
+                    CommyIconButton(
+                      icon: CommyIcons.refresh,
+                      onPressed: onRefresh,
+                      semanticLabel: refreshLabel,
+                      tooltip: refreshLabel,
                     ),
-                  )
-                else if (onRefresh != null)
-                  CommyIconButton(
-                    icon: CommyIcons.refresh,
-                    onPressed: onRefresh,
-                    semanticLabel: refreshLabel,
-                    tooltip: refreshLabel,
-                  ),
-                if (onPingAll != null)
-                  CommyIconButton(
-                    icon: CommyIcons.diagnostics,
-                    onPressed: onPingAll,
-                    semanticLabel: pingAllLabel,
-                    tooltip: pingAllLabel,
-                  ),
-                if (onMore != null)
-                  CommyIconButton(
-                    icon: CommyIcons.more,
-                    onPressed: onMore,
-                    semanticLabel: moreLabel,
-                    tooltip: moreLabel,
-                  ),
-              ],
+                  if (onPingAll != null)
+                    CommyIconButton(
+                      icon: CommyIcons.diagnostics,
+                      onPressed: onPingAll,
+                      semanticLabel: pingAllLabel,
+                      tooltip: pingAllLabel,
+                    ),
+                  if (onMore != null)
+                    CommyIconButton(
+                      icon: CommyIcons.more,
+                      onPressed: onMore,
+                      semanticLabel: moreLabel,
+                      tooltip: moreLabel,
+                    ),
+                ];
+                // Preserve both lines of the name on narrow screens. The
+                // action buttons stay at their full touch size in either row.
+                final labelWidth = MediaQuery.textScalerOf(context)
+                        .scale(type.captionStrong.fontSize!) *
+                    7;
+                final room = constraints.maxWidth -
+                    actions.length * CommySizes.iconButtonSize -
+                    CommySizes.iconInline * 2 -
+                    spacing.s2;
+                if (actions.isNotEmpty && room < labelWidth) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [title, Wrap(children: actions)],
+                  );
+                }
+                return Row(children: [Expanded(child: title), ...actions]);
+              },
             ),
           ),
           if (ratio != null && !isUnlimited)
@@ -434,33 +467,24 @@ class _Header extends StatelessWidget {
                 top: spacing.s2,
                 end: spacing.s4,
               ),
-              child: Row(
+              child: Wrap(
+                spacing: spacing.s2,
+                runSpacing: spacing.s1,
+                alignment: WrapAlignment.spaceBetween,
                 children: <Widget>[
-                  Expanded(
-                    child: Text(
-                      volume ?? '',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                  if (volume != null)
+                    Text(
+                      volume,
                       style: type.captionStrong.copyWith(
                         color: colors.textPrimary,
                         fontFeatures: CommyTypography.tabular,
                       ),
                     ),
-                  ),
-                  if (expiry != null) ...<Widget>[
-                    SizedBox(width: spacing.s2),
-                    Flexible(
-                      child: Text(
-                        expiry,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.end,
-                        style: type.caption.copyWith(
-                          color: colors.textSecondary,
-                        ),
-                      ),
+                  if (expiry != null)
+                    Text(
+                      expiry,
+                      style: type.caption.copyWith(color: colors.textSecondary),
                     ),
-                  ],
                 ],
               ),
             ),

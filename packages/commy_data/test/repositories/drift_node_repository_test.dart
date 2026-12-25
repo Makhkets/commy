@@ -41,6 +41,61 @@ void main() {
       expect(loaded.port, equals(443));
     });
 
+    test('bookmarks survive a repeated paste without touching credentials',
+        () async {
+      final node = Fixtures.vlessNode();
+      await repository.upsertAll([node]);
+      final result =
+          await repository.setFavorite(id: node.id, isFavorite: true);
+      expect(result.isOk, isTrue);
+      final saved = (await repository.findById(node.id)).valueOrNull!;
+      expect(saved, node.copyWith(isFavorite: true));
+      expect(ProxyNode.fromJson(saved.toJson()), saved);
+      final legacy = saved.toJson()..remove('isFavorite');
+      expect(ProxyNode.fromJson(legacy), node);
+
+      await repository.upsertAll([node.copyWith(name: 'New label')]);
+      final pasted = (await repository.findById(node.id)).valueOrNull!;
+      expect(pasted.isFavorite, isTrue);
+      expect(pasted.name, 'New label');
+      await repository.setFavorite(id: node.id, isFavorite: false);
+      expect(
+        (await repository.findById(node.id)).valueOrNull!.isFavorite,
+        isFalse,
+      );
+      await repository.deleteById(node.id);
+      final stale = await repository.setFavorite(id: node.id, isFavorite: true);
+      expect(stale.failureOrNull, isA<StorageFailure>());
+      expect((await repository.getAll()).valueOrNull, isEmpty);
+    });
+
+    test('bookmarks belong to one copy and follow a renamed server', () async {
+      final node = Fixtures.vlessNode(subscriptionId: 'sub-1');
+      await repository.upsertAll([node]);
+      await repository.setFavorite(id: node.id, isFavorite: true);
+      await repository.replaceForSubscription(
+        subscriptionId: 'sub-2',
+        nodes: [node],
+      );
+      await repository.replaceForSubscription(
+        subscriptionId: 'sub-1',
+        nodes: [node.copyWith(id: 'new-id', name: 'Renamed')],
+      );
+      final own = (await repository.findBySubscription('sub-1')).valueOrNull!;
+      final other = (await repository.findBySubscription('sub-2')).valueOrNull!;
+      expect(own.single, node.copyWith(name: 'Renamed', isFavorite: true));
+      expect(other.single.isFavorite, isFalse);
+
+      await repository
+          .replaceForSubscription(subscriptionId: 'sub-1', nodes: []);
+      await repository
+          .replaceForSubscription(subscriptionId: 'sub-1', nodes: [node]);
+      expect(
+        (await repository.findById(node.id)).valueOrNull!.isFavorite,
+        isFalse,
+      );
+    });
+
     test('findById returns null for an unknown id', () async {
       expect((await repository.findById('nope')).valueOrNull, isNull);
     });
@@ -264,7 +319,11 @@ void main() {
           Fixtures.vlessNode(
             id: 'panel-generated-id',
             subscriptionId: subscriptionId,
-          ).copyWith(name: 'Frankfurt Reality v2'),
+          ).copyWith(
+            name: 'Frankfurt Reality v2',
+            latency: const Duration(milliseconds: 320),
+            lastCheckedAt: DateTime.utc(2026, 8),
+          ),
         ],
       );
 

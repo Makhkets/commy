@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:commy/gen/strings.g.dart';
 import 'package:commy/src/screens/home/widgets/auto_row.dart';
+import 'package:commy/src/screens/home/widgets/list_toolbar.dart';
 import 'package:commy/src/screens/home/widgets/node_row.dart';
+import 'package:commy/src/screens/home/widgets/node_search_empty.dart';
 import 'package:commy/src/state/library_providers.dart';
 import 'package:commy/src/state/tunnel_controller.dart';
 import 'package:commy_domain/commy_domain.dart';
@@ -10,27 +12,10 @@ import 'package:commy_ui/commy_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// The servers of the chosen subscription, one tap from the connect button.
-///
-/// The chip under the button draws a chevron, and a chevron promises a list.
-/// It used to scroll the screen's own list into view instead, which kept that
-/// promise only on a phone, only above the fold, and only if the user noticed
-/// the page had moved. Now it opens what it says: the servers that came with
-/// the chosen one, where the thumb already is.
-///
-/// Only that subscription, not everything stored. The question asked under
-/// the button is "which country of this provider", and a user with three
-/// panels does not want ninety rows to answer it — the full list, with its
-/// search and its cards, is the screen underneath. Servers added by hand are
-/// one another's neighbours the same way. With nothing chosen yet there is no
-/// subscription to narrow to, and the sheet shows every server.
-///
-/// The rows are the very widgets the list uses — [AutoRow], [NodeRow] — so a
-/// tap here is the same switch inside the running core, and the active bar,
-/// the flag and the latency cannot drift from the list. The search text is
-/// deliberately not applied: it belongs to the list it was typed over, and a
-/// picker emptied by a query the user cannot see from here would look broken.
-class NodePickerSheet extends ConsumerWidget {
+/// Starts in the active subscription. The user can expand the scope
+/// and search without changing the filters or the fold state on Home.
+/// A pick uses the same server switch as a tap in the library.
+class NodePickerSheet extends ConsumerStatefulWidget {
   /// Creates the sheet body.
   const NodePickerSheet({
     this.everyServer = false,
@@ -72,12 +57,23 @@ class NodePickerSheet extends ConsumerWidget {
   static bool isOffered(List<ProxyNode> nodes) => nodes.length > 1;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<NodePickerSheet> createState() => _NodePickerSheetState();
+}
+
+class _NodePickerSheetState extends ConsumerState<NodePickerSheet> {
+  String _query = '';
+  bool _favoritesOnly = false;
+  bool _includeHidden = false;
+  bool _allSubscriptions = false;
+
+  @override
+  Widget build(BuildContext context) {
     final t = Translations.of(context);
     final colors = context.colors;
     final spacing = context.spacing;
     final all = ref.watch(nodesProvider).value ?? const <ProxyNode>[];
-    final anchor = everyServer ? null : ref.watch(selectedNodeProvider);
+    final selected = ref.watch(selectedNodeProvider);
+    final anchor = widget.everyServer || _allSubscriptions ? null : selected;
     final activeId = ref.watch(activeNodeIdProvider);
     final settings = ref.watch(settingsProvider).value;
 
@@ -87,17 +83,30 @@ class NodePickerSheet extends ConsumerWidget {
             for (final node in all)
               if (node.subscriptionId == anchor.subscriptionId) node,
           ];
-    final shown = NodeFilter(
-      hideUnavailable: settings?.hideUnavailable ?? false,
+    final offered = NodePickerSheet.isOffered(all);
+    final filter = NodeFilter(
+      hideUnavailable: !_includeHidden && (settings?.hideUnavailable ?? false),
       sort: settings?.nodeSort ?? NodeSort.panel,
-    ).apply(scoped);
+    ).search(
+      offered ? _query : '',
+      favoritesOnly: offered && _favoritesOnly,
+    );
+    final subscriptions =
+        ref.watch(subscriptionsProvider).value ?? const <Subscription>[];
+    final names = {for (final sub in subscriptions) sub.id: sub.name};
+    final shown = filter.apply(scoped, subscriptionNames: names);
+    final hidden = filter.hiddenUnavailable(scoped);
+    final auto = offered && !filter.isSearching;
+    final canWiden = !widget.everyServer &&
+        selected != null &&
+        all.any((n) => n.subscriptionId != selected.subscriptionId);
 
     void close() => Navigator.of(context).pop();
 
     /// Closes the sheet and, from the failure banner, connects to [nodeId]
     /// — or to whatever Auto picks when it is `null`.
     VoidCallback chosen({String? nodeId}) {
-      if (!connectOnPick) {
+      if (!widget.connectOnPick) {
         return close;
       }
       final tunnel = ref.read(tunnelControllerProvider.notifier);
@@ -112,13 +121,15 @@ class NodePickerSheet extends ConsumerWidget {
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         Padding(
-          padding: EdgeInsets.symmetric(horizontal: spacing.s4),
+          padding: EdgeInsets.symmetric(horizontal: spacing.s5),
           child: Semantics(
             header: true,
             child: Text(
-              _title(t, ref, anchor),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              anchor == null
+                  ? t.home.selectNode
+                  : anchor.subscriptionId == null
+                      ? t.home.manualGroup
+                      : names[anchor.subscriptionId] ?? t.home.selectNode,
               style: context.typography.title2.copyWith(
                 color: colors.textPrimary,
               ),
@@ -126,48 +137,72 @@ class NodePickerSheet extends ConsumerWidget {
           ),
         ),
         SizedBox(height: spacing.s3),
-        // Bounded, because the surface around it is a column that takes its
-        // children's height: forty servers would push the sheet off the top
-        // of the screen instead of scrolling.
+        if (offered) ...[
+          ListToolbar(
+            query: _query,
+            favoritesOnly: _favoritesOnly,
+            onQueryChanged: (value) => setState(() => _query = value),
+            onToggleFavorites: () =>
+                setState(() => _favoritesOnly = !_favoritesOnly),
+          ),
+          SizedBox(height: spacing.s2),
+        ],
+        if (canWiden)
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: spacing.s5),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: CommyChip(
+                label: t.home.search.otherGroups,
+                isSelected: _allSubscriptions,
+                onTap: () =>
+                    setState(() => _allSubscriptions = !_allSubscriptions),
+              ),
+            ),
+          ),
+        if (shown.isEmpty && filter.isSearching)
+          NodeSearchEmpty(
+            favoritesOnly: _favoritesOnly,
+            hasFavorites: scoped.any((node) => node.isFavorite),
+            onClear: () => setState(() {
+              _query = '';
+              _favoritesOnly = false;
+            }),
+          ),
         ConstrainedBox(
           constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * _maxHeightShare,
+            maxHeight: (MediaQuery.sizeOf(context).height -
+                        MediaQuery.viewInsetsOf(context).bottom)
+                    .clamp(0, double.infinity) *
+                _maxHeightShare,
           ),
-          child: ListView(
+          child: ListView.builder(
+            key: ValueKey((_query, _favoritesOnly, _allSubscriptions)),
+            primary: false,
             shrinkWrap: true,
-            padding: EdgeInsets.zero,
-            children: <Widget>[
-              if (isOffered(all)) AutoRow(onChosen: chosen()),
-              for (final node in shown)
-                NodeRow(
-                  node: node,
-                  isActive: node.id == activeId,
-                  onChosen: chosen(nodeId: node.id),
-                ),
-            ],
+            padding: EdgeInsets.symmetric(horizontal: spacing.s2),
+            itemCount: shown.length + (auto ? 1 : 0),
+            itemBuilder: (_, index) {
+              if (auto && index == 0) {
+                return AutoRow(onChosen: chosen());
+              }
+              final node = shown[auto ? index - 1 : index];
+              return NodeRow(
+                node: node,
+                isActive: node.id == activeId,
+                onChosen: chosen(nodeId: node.id),
+              );
+            },
           ),
         ),
+        if (hidden > 0)
+          CommyButton(
+            label: '${t.home.hiddenCount(count: hidden)}, ${t.home.showHidden}',
+            variant: CommyButtonVariant.ghost,
+            onPressed: () => setState(() => _includeHidden = true),
+          ),
       ],
     );
-  }
-
-  /// Whose servers these are: the panel's name, or the manual group's.
-  String _title(Translations t, WidgetRef ref, ProxyNode? anchor) {
-    if (anchor == null) {
-      return t.home.selectNode;
-    }
-    final subscriptionId = anchor.subscriptionId;
-    if (subscriptionId == null) {
-      return t.home.manualGroup;
-    }
-    final subscriptions =
-        ref.watch(subscriptionsProvider).value ?? const <Subscription>[];
-    for (final subscription in subscriptions) {
-      if (subscription.id == subscriptionId) {
-        return subscription.name;
-      }
-    }
-    return t.home.selectNode;
   }
 
   /// How much of the window the list may take before it scrolls.

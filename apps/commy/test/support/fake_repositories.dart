@@ -123,6 +123,20 @@ class FakeNodeRepository implements NodeRepository {
   }
 
   @override
+  Future<Result<void, CommyFailure>> setFavorite({
+    required String id,
+    required bool isFavorite,
+  }) async {
+    return _wrapVoid(() {
+      final index = _nodes.indexWhere((node) => node.id == id);
+      if (index >= 0) {
+        _nodes[index] = _nodes[index].copyWith(isFavorite: isFavorite);
+        _publishNodes();
+      }
+    });
+  }
+
+  @override
   Future<Result<void, CommyFailure>> updateLatency({
     required String id,
     required Duration? latency,

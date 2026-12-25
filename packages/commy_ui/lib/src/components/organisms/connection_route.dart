@@ -493,7 +493,7 @@ class _ConnectionRouteState extends State<ConnectionRoute>
               ),
             if (action != null) ...<Widget>[
               SizedBox(height: spacing.s3),
-              Align(alignment: AlignmentDirectional.centerStart, child: action),
+              Center(child: action),
             ],
           ],
         ),

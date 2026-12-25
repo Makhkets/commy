@@ -263,6 +263,18 @@ class RecordingNodeRepository implements NodeRepository {
   }
 
   @override
+  Future<Result<void, CommyFailure>> setFavorite({
+    required String id,
+    required bool isFavorite,
+  }) async {
+    final node = _rows[id];
+    if (node != null) {
+      _rows[id] = node.copyWith(isFavorite: isFavorite);
+    }
+    return const Ok<void, CommyFailure>(null);
+  }
+
+  @override
   Future<Result<void, CommyFailure>> updateLatency({
     required String id,
     required Duration? latency,

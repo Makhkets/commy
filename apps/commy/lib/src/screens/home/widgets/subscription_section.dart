@@ -5,7 +5,6 @@ import 'package:commy/src/i18n/failure_text.dart';
 import 'package:commy/src/i18n/relative_time.dart';
 import 'package:commy/src/i18n/translations_locale.dart';
 import 'package:commy/src/router/app_routes.dart';
-import 'package:commy/src/screens/home/widgets/auto_row.dart';
 import 'package:commy/src/screens/home/widgets/domain_change_row.dart';
 import 'package:commy/src/screens/home/widgets/measure_progress_row.dart';
 import 'package:commy/src/screens/home/widgets/node_row.dart';
@@ -36,7 +35,9 @@ class SubscriptionSection extends ConsumerWidget {
   const SubscriptionSection({
     required this.subscription,
     required this.nodes,
-    this.includeAuto = false,
+    this.hasFollowingRows = false,
+    this.filtering = false,
+    this.allNodes,
     super.key,
   });
 
@@ -46,16 +47,25 @@ class SubscriptionSection extends ConsumerWidget {
   /// Its servers, already filtered by the caller.
   final List<ProxyNode> nodes;
 
-  /// Auto belongs here only when this subscription is the whole library.
-  final bool includeAuto;
+  /// Rows are siblings in the same list, so even a large subscription only
+  /// builds the visible ones. This controls the header's bottom edge.
+  final bool hasFollowingRows;
+
+  /// A search temporarily unfolds matching cards without persisting it.
+  final bool filtering;
+
+  /// The complete subscription, including hidden servers that can recover
+  /// on the next measurement.
+  final List<ProxyNode>? allNodes;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = Translations.of(context);
-    final activeId = ref.watch(activeNodeIdProvider);
+    final stored = allNodes ?? nodes;
+    final count = stored.length;
     final busy = ref.watch(subscriptionControllerProvider);
-    final measuring = ref.watch(measurementProvider);
-    final isMeasuringThis = measuring.scopeId == subscription.id;
+    final measuring = ref.watch(measurementProvider.select((s) => s.scopeId));
+    final isMeasuringThis = measuring == subscription.id;
     final info = subscription.userInfo;
     final notices =
         ref.watch(panelNoticesProvider)[subscription.id] ?? const <String>[];
@@ -63,13 +73,7 @@ class SubscriptionSection extends ConsumerWidget {
         ref.watch(settingsProvider).value?.sendDeviceId == false;
     final move = subscription.recovery?.pending;
     final answering = busy.refreshingId != null;
-    // What the clock changes on this card, not the clock itself. The clock
-    // ticks every second, and a rebuild here rebuilds every server row of the
-    // card — all of them, since the card lays them out in one column — to
-    // redraw a subtitle that reads "2 h ago" for an hour. Selected, the card
-    // is rebuilt when one of these three actually reads differently: every
-    // second in the first minute after a refresh, as the seconds count up,
-    // and once a minute or an hour after that.
+    // The clock ticks every second. Only rebuild when a label changes.
     final timed = ref.watch(
       clockProvider.select((clock) {
         final now = clock.value ?? DateTime.now();
@@ -83,21 +87,21 @@ class SubscriptionSection extends ConsumerWidget {
 
     return SubscriptionCard(
       name: subscription.name,
-      countLabel: t.subscription.nodes(
-        count: (ref.watch(nodesProvider).value ?? const <ProxyNode>[])
-            .where((node) => node.subscriptionId == subscription.id)
-            .length,
-      ),
-      collapseLabel: subscription.isCollapsed
-          ? t.subscription.menu.expand
-          : t.subscription.menu.collapse,
-      onCollapse: () => unawaited(
-        ref.read(subscriptionControllerProvider.notifier).setCollapsed(
-              id: subscription.id,
-              isCollapsed: !subscription.isCollapsed,
-            ),
-      ),
-      subtitle: timed.subtitle,
+      countLabel: filtering ? null : t.subscription.nodes(count: count),
+      collapseLabel: filtering
+          ? null
+          : subscription.isCollapsed
+              ? t.subscription.menu.expand
+              : t.subscription.menu.collapse,
+      onCollapse: filtering
+          ? null
+          : () => unawaited(
+                ref.read(subscriptionControllerProvider.notifier).setCollapsed(
+                      id: subscription.id,
+                      isCollapsed: !subscription.isCollapsed,
+                    ),
+              ),
+      subtitle: filtering ? null : timed.subtitle,
       refreshLabel: t.subscription.refresh,
       pingAllLabel: t.subscription.pingAll,
       moreLabel: t.subscription.more,
@@ -111,28 +115,28 @@ class SubscriptionSection extends ConsumerWidget {
         SubscriptionHealth.warning => t.a11y.subscriptionRunningOut,
         SubscriptionHealth.error => t.a11y.subscriptionExpired,
       },
-      quotaRatio: info?.ratio,
+      quotaRatio: filtering ? null : info?.ratio,
       // Only when the panel spoke: no userinfo at all is not "unlimited".
       isUnlimited: info != null && !info.hasQuota,
-      quotaLabel: _quotaLabel(t, info),
-      expiryLabel: timed.expiry,
+      quotaLabel: filtering ? null : _quotaLabel(t, info),
+      expiryLabel: filtering ? null : timed.expiry,
       quotaSemanticLabel: _quotaSemantics(t, info),
-      announcement: subscription.announcement,
+      announcement: filtering ? null : subscription.announcement,
       isRefreshing: busy.refreshingId == subscription.id,
-      isCollapsed: subscription.isCollapsed,
-      links: _links(t),
-      onRefresh: () => unawaited(_refresh(context, ref, t)),
+      isCollapsed: !filtering && subscription.isCollapsed,
+      links: filtering ? const [] : _links(t),
+      onRefresh: filtering ? null : () => unawaited(_refresh(context, ref, t)),
       // No servers, no button. A panel that answered with nothing — refused,
       // or empty — left a card whose "measure all" was enabled and did
       // nothing at all when pressed: no probe, no progress row, no message.
       // Disabling it instead of hiding it would have been worse: a disabled
       // icon is `textDisabled`, which in the light theme is 2:1 against the
       // card and reads as a smudge rather than as a control.
-      onPingAll: nodes.isEmpty
+      onPingAll: filtering || stored.isEmpty || measuring != null
           ? null
           : () => unawaited(
                 ref.read(measurementProvider.notifier).measureAll(
-                      nodes,
+                      stored,
                       scopeId: subscription.id,
                     ),
               ),
@@ -175,13 +179,18 @@ class SubscriptionSection extends ConsumerWidget {
         // quiet line, and deliberately a factual one — a panel may be empty
         // for an hour of maintenance, so "no servers yet" is all that is
         // actually known. The way out is the refresh two icons up.
-        if (nodes.isEmpty && notices.isEmpty) const _NoServersRow(),
+        if (count == 0 && notices.isEmpty) const _NoServersRow(),
         if (isMeasuringThis) const MeasureProgressRow(),
       ],
-      nodes: <Widget>[
-        if (includeAuto) const AutoRow(),
-        for (final node in nodes)
-          NodeRow(node: node, isActive: node.id == activeId),
+      hasFollowingRows: hasFollowingRows,
+      // Embedded cards have no outer list to supply the rows.
+      nodes: [
+        if (!hasFollowingRows && !subscription.isCollapsed)
+          for (final node in nodes)
+            NodeRow(
+              node: node,
+              isActive: node.id == ref.watch(activeNodeIdProvider),
+            ),
       ],
     );
   }

@@ -53,6 +53,9 @@ class NodeRows extends Table {
   /// Position inside its subscription or group.
   IntColumn get sortIndex => integer().withDefault(const Constant(0))();
 
+  /// A bookmark the user set on this particular copy of the server.
+  BoolColumn get isFavorite => boolean().withDefault(const Constant(false))();
+
   /// Non-credential protocol parameters, as a JSON object.
   TextColumn get publicParamsJson => text().withDefault(const Constant('{}'))();
 

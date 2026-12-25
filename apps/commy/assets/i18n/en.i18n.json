@@ -21,6 +21,7 @@
   },
 
   "route": {
+    "pickedByAuto": "Auto selected $name",
     "idle": "Not connected",
     "idleHint": "Traffic goes direct",
     "starting": "Connecting…",
@@ -81,8 +82,16 @@
     "hiddenCount": "Hidden: $count unavailable",
     "showHidden": "Show",
     "search": {
+      "otherGroups": "All groups",
+      "close": "Close search",
+      "onlyFavorites": "Favorites only",
+      "showAll": "All servers",
+      "noFavorites": "No favorite servers",
+      "howToFavorite": "Touch and hold a server and choose “Add to favorites”.",
+      "noFavoriteMatch": "No favorites match. Try searching all servers.",
+      "hidden": "All servers are hidden after a failed probe.",
       "nothing": "Nothing found",
-      "nothingBody": "No name, address or country code matched.",
+      "nothingBody": "Check the server name, address, country code or protocol.",
       "clear": "Clear the search"
     },
     "sort": {
@@ -302,6 +311,12 @@
   },
 
   "node": {
+    "favorite": "Add to favorites",
+    "unfavorite": "Remove from favorites",
+    "favoriteLabel": "Favorite server",
+    "favoriteFailed": "Could not save your favorites. Try again.",
+    "favoriteAdded": "Added to favorites",
+    "favoriteRemoved": "Removed from favorites",
     "latency": "$ms\u00a0ms",
     "notMeasured": "—",
     "unreachable": "Unreachable",

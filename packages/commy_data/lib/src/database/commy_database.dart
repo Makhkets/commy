@@ -44,7 +44,7 @@ class CommyDatabase extends _$CommyDatabase {
   /// Bump it in the same commit that adds the matching `if (from < n)` block in
   /// [migration] and the matching test. A VPN client that loses every profile
   /// on update has lost the user (docs/06-data-model.md, "Миграции").
-  static const int currentSchemaVersion = 2;
+  static const int currentSchemaVersion = 3;
 
   @override
   int get schemaVersion => currentSchemaVersion;
@@ -60,6 +60,7 @@ class CommyDatabase extends _$CommyDatabase {
           // user can skip releases: 1 → 4 runs three blocks in a row.
           if (from < 1) {
             await migrator.createAll();
+            return;
           }
           // 2: what a provider's signed recovery manifests established
           // (ADR-0019). A nullable column, so every card that has one reads
@@ -69,6 +70,10 @@ class CommyDatabase extends _$CommyDatabase {
               subscriptionRows,
               subscriptionRows.recoveryJson,
             );
+          }
+          // 3: bookmarks are opt-in, including for previously imported nodes.
+          if (from < 3) {
+            await migrator.addColumn(nodeRows, nodeRows.isFavorite);
           }
         },
         beforeOpen: (details) async {

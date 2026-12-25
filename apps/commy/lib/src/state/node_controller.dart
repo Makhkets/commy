@@ -48,6 +48,18 @@ class NodeController extends Notifier<NodeActionState> {
   @override
   NodeActionState build() => NodeActionState.idle;
 
+  /// Changes a bookmark without writing back a stale copy of the server.
+  Future<bool> setFavorite(ProxyNode node, {required bool isFavorite}) async {
+    final result = await ref.read(nodeRepositoryProvider).setFavorite(
+          id: node.id,
+          isFavorite: isFavorite,
+        );
+    if (ref.mounted) {
+      state = NodeActionState(failure: result.failureOrNull);
+    }
+    return result.isOk;
+  }
+
   /// Renders [node] back into a share link and puts it on the clipboard.
   ///
   /// Returns whether the link made it there. Not every protocol has a link
