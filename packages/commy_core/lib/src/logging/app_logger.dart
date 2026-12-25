@@ -172,7 +172,11 @@ class AppLogger {
     if (_disposed || !line.level.passes(minimumLevel)) {
       return;
     }
-    final safe = line.copyWith(message: _redact(line.message));
+    final tag = line.tag;
+    final safe = line.copyWith(
+      message: _redact(line.message),
+      tag: tag == null ? null : _redact(tag),
+    );
     _buffer.addLast(safe);
     while (_buffer.length > _capacity) {
       _buffer.removeFirst();

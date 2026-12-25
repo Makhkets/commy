@@ -20,6 +20,21 @@ void main() {
         sink: (_) {},
       );
 
+  test('native tags go through redaction before any sink or export', () {
+    final seen = <LogLine>[];
+    AppLogger(sink: seen.add)
+      ..info('ready', tag: 'vless://$uuid@node.example:443')
+      ..add(LogLine(
+        level: LogLevel.warn,
+        at: DateTime.utc(2026),
+        tag: 'https://panel.example/sub/secret-link',
+        message: 'reloading',
+      ));
+    expect(seen, hasLength(2));
+    expect(seen.first.tag, isNot(contains(uuid)));
+    expect(seen.last.tag, isNot(contains('secret-link')));
+  });
+
   group('AppLogger levels', () {
     test('drops anything quieter than the threshold', () {
       final logger = build(minimumLevel: LogLevel.warn)

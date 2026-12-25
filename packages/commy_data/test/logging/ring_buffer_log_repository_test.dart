@@ -222,6 +222,29 @@ void main() {
       await repository.dispose();
     });
 
+    test('a selected snapshot hides secrets in tags and excludes new lines',
+        () async {
+      final repository = RingBufferLogRepository(
+        redactor: LogRedactor(serverHosts: () => ['edge.example.com']),
+      );
+      addTearDown(repository.dispose);
+      await repository.append(
+        line('connecting to edge.example.com').copyWith(
+          tag: 'vless://${Fixtures.uuid}@edge.example.com:443',
+        ),
+      );
+      final snapshot = await repository.watch().first;
+      expect(snapshot.single.tag, isNot(contains(Fixtures.uuid)));
+      await repository.append(line('later and unrelated'));
+
+      final text = (await repository.exportSelection(snapshot)).valueOrNull!;
+      expect(text, contains('connecting to [server]'));
+      expect(text, isNot(contains(Fixtures.uuid)));
+      expect(text, isNot(contains('edge.example.com')));
+      expect(text, isNot(contains('later and unrelated')));
+      expect((await repository.exportSelection([])).valueOrNull, isEmpty);
+    });
+
     test('a redacted export hides both credentials and servers', () async {
       final repository = RingBufferLogRepository(
         redactor: LogRedactor(

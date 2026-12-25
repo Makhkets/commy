@@ -461,7 +461,7 @@ void main() {
   });
 
   group('LogRedactor.redactLine', () {
-    test('rewrites only the message', () {
+    test('preserves ordinary tags, level and time', () {
       final at = DateTime.utc(2026, 8, 4, 12, 30);
       final line = LogLine(
         level: LogLevel.warn,

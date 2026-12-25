@@ -169,10 +169,18 @@ class LogRedactor {
       _hideServers(redact(message), _serversNow());
 
   /// Applies [redact] or [redactForExport] to a whole line.
-  LogLine redactLine(LogLine line, {required bool forExport}) => line.copyWith(
-        message:
-            forExport ? redactForExport(line.message) : redact(line.message),
-      );
+  LogLine redactLine(LogLine line, {required bool forExport}) =>
+      _scrub(line, forExport ? _serversNow() : null);
+
+  // The tag usually names a component, but native log sources can also
+  // put an endpoint or a credential there. Treat both fields as untrusted.
+  LogLine _scrub(LogLine line, RegExp? servers) {
+    final tag = line.tag;
+    return line.copyWith(
+      message: _hideServers(redact(line.message), servers),
+      tag: tag == null ? null : _hideServers(redact(tag), servers),
+    );
+  }
 
   /// Applies [redactForExport] to every one of [lines].
   ///
@@ -182,8 +190,7 @@ class LogRedactor {
   List<LogLine> redactLinesForExport(Iterable<LogLine> lines) {
     final servers = _serversNow();
     return <LogLine>[
-      for (final line in lines)
-        line.copyWith(message: _hideServers(redact(line.message), servers)),
+      for (final line in lines) _scrub(line, servers),
     ];
   }
 

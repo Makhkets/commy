@@ -168,11 +168,20 @@ class RingBufferLogRepository implements LogRepository {
 
   @override
   Future<Result<String, CommyFailure>> export({required bool redact}) async {
-    return StorageGuard.runSync(() {
-      final lines =
-          redact ? _redactor.redactLinesForExport(_buffer) : _buffer.toList();
-      return lines.map(formatLine).join('\n');
-    });
+    if (redact) {
+      return exportSelection(_buffer);
+    }
+    return StorageGuard.runSync(() => _buffer.map(formatLine).join('\n'));
+  }
+
+  @override
+  Future<Result<String, CommyFailure>> exportSelection(
+    Iterable<LogLine> selection,
+  ) async {
+    return StorageGuard.runSync(
+      () =>
+          _redactor.redactLinesForExport(selection).map(formatLine).join('\n'),
+    );
   }
 
   /// Renders one line the way an export writes it.

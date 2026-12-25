@@ -27,6 +27,14 @@ abstract interface class LogRepository {
   /// Empties the buffer.
   Future<Result<void, CommyFailure>> clear();
 
+  /// Renders the exact lines the reader selected, with export redaction.
+  ///
+  /// The snapshot can outlive a filter change, a paused feed or an export
+  /// confirmation. New arrivals must never slip into that selection.
+  Future<Result<String, CommyFailure>> exportSelection(
+    Iterable<LogLine> selection,
+  );
+
   /// Renders the buffer as text for copying or attaching to an issue.
   ///
   /// [redact] must default to `true` at every call site. Passing `false` is
