@@ -45,6 +45,7 @@ export 'src/entities/subscription_sync_result.dart';
 export 'src/entities/subscription_url_change.dart';
 export 'src/entities/traffic_day.dart';
 export 'src/entities/traffic_sample.dart';
+export 'src/entities/traffic_week.dart';
 export 'src/entities/tunnel_status.dart';
 export 'src/ports/backup_cipher.dart';
 export 'src/ports/clipboard_port.dart';

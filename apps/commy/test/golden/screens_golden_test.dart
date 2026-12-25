@@ -4,6 +4,7 @@ import 'package:commy/gen/strings.g.dart';
 import 'package:commy/src/screens/diagnosis/diagnosis_sheet.dart';
 import 'package:commy/src/screens/diagnostics/config_screen.dart';
 import 'package:commy/src/screens/diagnostics/logs_screen.dart';
+import 'package:commy/src/screens/diagnostics/stats_screen.dart';
 import 'package:commy/src/screens/home/home_screen.dart';
 import 'package:commy/src/screens/home/widgets/node_picker_sheet.dart';
 import 'package:commy/src/screens/home/widgets/user_agent_sheet.dart';
@@ -104,6 +105,57 @@ void main() {
         at: CommyTestHarness.now,
       ),
     ),
+  );
+
+  final anchor = CommyTestHarness.now;
+  const mib = 1024 * 1024;
+  final days = [
+    for (final (ago, received) in [
+      (6, 480),
+      (5, 2530),
+      (4, 1540),
+      (2, 620),
+      (1, 3930),
+      (0, 3250),
+    ])
+      TrafficDay(
+        day: DateTime(anchor.year, anchor.month, anchor.day - ago),
+        scope: TrafficDay.allScope,
+        upBytes: received * mib ~/ 8,
+        downBytes: received * mib,
+      ),
+  ];
+  final stream = trafficProvider.overrideWith(
+    (ref) => Stream.fromIterable([
+      for (var index = 0; index <= 60; index++)
+        TrafficSample(
+          at: anchor.subtract(Duration(seconds: 60 - index)),
+          uplink: 384 * 1024,
+          downlink: (index ~/ 8 % 4 + 1) * mib + (index * 73 % 13) * mib ~/ 20,
+          uplinkTotal: 214 * mib,
+          downlinkTotal: 3072 * mib,
+        ),
+    ]),
+  );
+  screenGolden(
+    'stats_live',
+    screen: const StatsScreen(),
+    harness: () => CommyTestHarness(trafficDays: days),
+    status: TunnelStatus.connected(
+      since: anchor.subtract(const Duration(minutes: 42)),
+      nodeId: 'sub-1-1',
+    ),
+    extra: [stream],
+  );
+  screenGolden(
+    'stats_day',
+    screen: const StatsScreen(),
+    harness: () => CommyTestHarness(trafficDays: days),
+    status: const TunnelStatus.idle(),
+    act: (tester) async {
+      await tester.tap(find.byKey(ValueKey(days[1].day)));
+      await settle(tester);
+    },
   );
 
   screenGolden(

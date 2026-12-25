@@ -678,6 +678,15 @@
   },
 
   "diagnostics": {
+    "statsRange": "$from – $to",
+    "statsNoDay": "No records for this day",
+    "statsShowWeek": "Show full week",
+    "statsPeak": "Peak $rate",
+    "statsWeek": "Last 7 days",
+    "statsHistoryClear": "Clear traffic history",
+    "statsHistoryQuestion": "Delete all saved daily totals? Counters for the current connection will be kept.",
+    "statsCleared": "Traffic history cleared",
+    "statsClearFailed": "Could not clear traffic history. Try again.",
     "title": "Diagnostics",
     "logs": "Logs",
     "connections": "Connections",
@@ -829,6 +838,7 @@
   },
 
   "common": {
+    "dash": "—",
     "linkFailed": "Could not open the link. Check that a browser is installed.",
     "retry": "Retry",
     "cancel": "Cancel",

@@ -55,25 +55,42 @@ class TrafficHistory extends Notifier<TrafficWindow> {
 
   @override
   TrafficWindow build() {
-    ref.listen<AsyncValue<TrafficSample>>(
-      trafficProvider,
-      (previous, next) {
-        final sample = next.value;
-        if (sample != null) {
-          _add(sample);
+    _samples.clear();
+    ref
+      ..listen<AsyncValue<TunnelStatus>>(coreStatusProvider, (_, next) {
+        if (_ended(next.value)) {
+          _samples.clear();
+          state = TrafficWindow.empty;
         }
-      },
-      fireImmediately: true,
-    );
-    return TrafficWindow.empty;
+      })
+      ..listen<AsyncValue<TrafficSample>>(trafficProvider, (_, next) {
+        final sample = next.value;
+        if (sample != null && !_ended(ref.read(coreStatusProvider).value)) {
+          state = _add(sample);
+        }
+      });
+    // A user can open the statistics tab mid-session. Seed the window
+    // directly so build() cannot replace a synchronous first sample.
+    final initial = ref.read(trafficProvider).value;
+    if (initial == null || _ended(ref.read(coreStatusProvider).value)) {
+      return TrafficWindow.empty;
+    }
+    return _add(initial);
   }
 
-  void _add(TrafficSample sample) {
+  static bool _ended(TunnelStatus? status) =>
+      status is TunnelIdle || status is TunnelError;
+
+  TrafficWindow _add(TrafficSample sample) {
+    if (_samples.isNotEmpty && sample.at.isBefore(_samples.last.at)) {
+      _samples.clear();
+    }
     _samples.addLast(sample);
-    while (_samples.length > capacity) {
+    final start = sample.at.subtract(window);
+    while (_samples.length > capacity || _samples.first.at.isBefore(start)) {
       _samples.removeFirst();
     }
-    state = TrafficWindow(List<TrafficSample>.unmodifiable(_samples));
+    return TrafficWindow(List<TrafficSample>.unmodifiable(_samples));
   }
 
   /// The window the chart draws, for tests and for the widget alike.
@@ -137,7 +154,15 @@ final trafficHistoryPumpProvider = Provider<void>((ref) {
 });
 
 /// How many days the statistics screen lists.
-const int trafficDaysShown = 7;
+const int trafficDaysShown = TrafficWeek.length;
+
+/// The shared local calendar boundary for both the query and its chart.
+final Provider<DateTime> trafficTodayProvider =
+    Provider.autoDispose<DateTime>((ref) {
+  return ref.watch(
+    clockProvider.select((clock) => _dayOf(clock.value ?? DateTime.now())),
+  );
+});
 
 /// The last [trafficDaysShown] days of totals, oldest first.
 ///
@@ -146,9 +171,7 @@ const int trafficDaysShown = 7;
 /// the screen tomorrow asks for tomorrow's week.
 final StreamProvider<List<TrafficDay>> trafficDaysProvider =
     StreamProvider.autoDispose((ref) {
-  final today = ref.watch(
-    clockProvider.select((clock) => _dayOf(clock.value ?? DateTime.now())),
-  );
+  final today = ref.watch(trafficTodayProvider);
   return ref.watch(trafficHistoryRepositoryProvider).watchRange(
         // Arithmetic on the day number, not a Duration: across a daylight
         // saving change six times 24 hours is not six days.
@@ -158,5 +181,7 @@ final StreamProvider<List<TrafficDay>> trafficDaysProvider =
       );
 });
 
-DateTime _dayOf(DateTime moment) =>
-    DateTime(moment.year, moment.month, moment.day);
+DateTime _dayOf(DateTime moment) {
+  final local = moment.toLocal();
+  return DateTime(local.year, local.month, local.day);
+}
