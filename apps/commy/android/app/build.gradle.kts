@@ -99,6 +99,13 @@ android {
         versionName = flutter.versionName
     }
 
+    // Keep dependency metadata out of the distributed artifacts. F-Droid
+    // needs inspectable builds, including all of their embedded metadata.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
     signingConfigs {
         if (hasReleaseSigning) {
             create("release") {
