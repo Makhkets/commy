@@ -15,13 +15,13 @@ import 'package:commy/src/state/measurement_controller.dart';
 import 'package:commy/src/state/settings_controller.dart';
 import 'package:commy/src/state/subscription_controller.dart';
 import 'package:commy/src/state/tunnel_controller.dart';
+import 'package:commy/src/widgets/external_link.dart';
 import 'package:commy/src/widgets/toast_messenger.dart';
 import 'package:commy_domain/commy_domain.dart';
 import 'package:commy_ui/commy_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 /// One subscription and its servers, as a single card.
 ///
@@ -124,7 +124,7 @@ class SubscriptionSection extends ConsumerWidget {
       announcement: filtering ? null : subscription.announcement,
       isRefreshing: busy.refreshingId == subscription.id,
       isCollapsed: !filtering && subscription.isCollapsed,
-      links: filtering ? const [] : _links(t),
+      links: filtering ? const [] : _links(context, t),
       onRefresh: filtering ? null : () => unawaited(_refresh(context, ref, t)),
       // No servers, no button. A panel that answered with nothing — refused,
       // or empty — left a card whose "measure all" was enabled and did
@@ -407,7 +407,7 @@ class SubscriptionSection extends ConsumerWidget {
     return SubscriptionHealth.ok;
   }
 
-  List<SubscriptionCardLink> _links(Translations t) {
+  List<SubscriptionCardLink> _links(BuildContext context, Translations t) {
     final support = subscription.supportUrl;
     final site = subscription.profileWebPageUrl;
     return <SubscriptionCardLink>[
@@ -415,25 +415,15 @@ class SubscriptionSection extends ConsumerWidget {
         SubscriptionCardLink(
           label: t.subscription.support,
           icon: CommyIcons.externalLink,
-          onPressed: () => unawaited(_open(support)),
+          onPressed: () => unawaited(openExternalLink(context, support)),
         ),
       if (site != null)
         SubscriptionCardLink(
           label: t.subscription.website,
           icon: CommyIcons.globe,
-          onPressed: () => unawaited(_open(site)),
+          onPressed: () => unawaited(openExternalLink(context, site)),
         ),
     ];
-  }
-
-  /// Opens a link the **panel** supplied, in the system browser.
-  ///
-  /// Rule R1 holds: this is not a request Commy makes, it is a link the user
-  /// taps, handed to another application.
-  Future<void> _open(Uri url) async {
-    if (await canLaunchUrl(url)) {
-      await launchUrl(url, mode: LaunchMode.externalApplication);
-    }
   }
 }
 

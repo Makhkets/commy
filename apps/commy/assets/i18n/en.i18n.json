@@ -452,6 +452,19 @@
     "about": "About",
     "aboutSubtitle": "Version, core, licences",
     "silence": {
+      "probeHost": "Proxy test destination",
+      "editIpCheck": "IP check service",
+      "endpointLabel": "Public HTTPS URL",
+      "endpointHelp": "The service must return an IP as plain text or in a JSON field named ip, query or ip_addr. The URL is stored in settings. Keep subscriptions and access keys out of this field.",
+      "endpointReset": "Use default address",
+      "endpointHint": "Turning the check off clears this address.",
+      "endpointInvalid": "Enter an HTTPS URL without credentials, query parameters or a fragment.",
+      "endpointSaveFailed": "Could not save this address. Try again.",
+      "invalidSource": "Invalid address",
+      "ruleSource": "Rule and list source",
+      "noSource": "Downloads are off",
+      "mirrors": "Subscription mirrors",
+      "mirrorsHint": "If the main address is unavailable, the mirror receives the same subscription request.",
       "title": "Silence on the wire",
       "body": "Not one outgoing request you did not ask for. Below is the complete list of exceptions, and it is closed.",
       "ipCheck": "Check my IP",
@@ -460,10 +473,10 @@
       "ruleSetsHint": "when you tap Refresh",
       "ruleSetsHintAuto": "on a tap and $interval",
       "blockLists": "Ad block lists",
-      "blockListsHint": "source is configurable",
+      "blockListsHint": "Uses the ad list from rule sets",
       "blockListsMissing": "on, but the list is not downloaded — open Rule sets",
       "recovery": "Subscription address recovery",
-      "recoveryHint": "when the address is silent and once a day, with no identifiers",
+      "recoveryHint": "Checked daily and when a subscription fails. No subscription token or device ID is sent.",
       "recoveryOff": "off for every subscription",
       "footer": "No new exception can appear without changing this screen."
     },
@@ -477,6 +490,7 @@
       "resetFailed": "Could not reset the identifier"
     },
     "connection": {
+      "lanActive": "Port $port is open without a password. Use only on a trusted network.",
       "title": "Connection",
       "autoConnect": "Auto connect",
       "autoConnectHint": "When the app starts",
@@ -490,7 +504,7 @@
       "failover": "Switch when the server fails",
       "failoverHint": "If the chosen server stops answering, Commy moves to the fastest live one — from the same subscription first. The tunnel is not dropped",
       "allowLan": "Allow LAN access",
-      "allowLanHint": "The proxy listens beyond localhost"
+      "allowLanHint": "Let devices on this network use the proxy without a password"
     },
     "ping": {
       "title": "Ping",
@@ -725,6 +739,8 @@
   },
 
   "about": {
+    "releases": "Releases and updates",
+    "releasesHint": "View releases on GitHub",
     "title": "About",
     "version": "Version",
     "core": "Core",
@@ -808,6 +824,7 @@
   },
 
   "common": {
+    "linkFailed": "Could not open the link. Check that a browser is installed.",
     "retry": "Retry",
     "cancel": "Cancel",
     "save": "Save",

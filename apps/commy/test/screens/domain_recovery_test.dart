@@ -187,6 +187,24 @@ void main() {
     ]);
     expect(find.text(t.settings.silence.recovery), findsOneWidget);
     expect(find.textContaining('commy.example.net'), findsOneWidget);
+
+    final recovery = SubscriptionRecovery.pinned(manifest).copyWith(
+      mirrors: [
+        Uri.parse('https://mirror.example/secret-one'),
+        Uri.parse('https://mirror.example/secret-two'),
+      ],
+      rendezvous: [Uri.parse('https://point.example/secret-three')],
+    );
+    await pumpSettings([testSubscription().copyWith(recovery: recovery)]);
+    expect(find.textContaining('mirror.example'), findsOneWidget);
+    expect(find.textContaining('point.example'), findsOneWidget);
+    expect(find.textContaining('secret-'), findsNothing);
+    await pumpSettings([
+      testSubscription().copyWith(recovery: recovery.copyWith(enabled: false)),
+    ]);
+    expect(find.textContaining('mirror.example'), findsNothing);
+    expect(find.textContaining('point.example'), findsNothing);
+    expect(find.text(t.settings.silence.recoveryOff), findsOneWidget);
   });
 
   test('importing a subscription pins the key its provider signed with',

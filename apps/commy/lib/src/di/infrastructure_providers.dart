@@ -197,6 +197,11 @@ class AppInfo {
   /// Public source of this build.
   static final Uri repository = Uri.parse('https://github.com/Makhkets/commy');
 
+  /// Prereleases are visible on the releases page too.
+  static final Uri releases = repository.replace(
+    pathSegments: [...repository.pathSegments, 'releases'],
+  );
+
   /// Marketing version, e.g. `0.1.0`.
   final String version;
 

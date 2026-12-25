@@ -4,13 +4,13 @@ import 'package:commy/gen/strings.g.dart';
 import 'package:commy/src/di/infrastructure_providers.dart';
 import 'package:commy/src/router/app_routes.dart';
 import 'package:commy/src/router/app_sections.dart';
+import 'package:commy/src/widgets/external_link.dart';
 import 'package:commy/src/widgets/settings_tile.dart';
 import 'package:commy_data/commy_data.dart';
 import 'package:commy_ui/commy_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 /// Version, core, licences — and the sentence that defines the product.
 ///
@@ -98,7 +98,15 @@ class AboutScreen extends ConsumerWidget {
                 title: t.about.sources,
                 subtitle: AppInfo.repository.host,
                 isMonospaceSubtitle: true,
-                onTap: () => unawaited(_open(AppInfo.repository)),
+                onTap: () =>
+                    unawaited(openExternalLink(context, AppInfo.repository)),
+              ),
+              SettingsTile(
+                icon: CommyIcons.externalLink,
+                title: t.about.releases,
+                subtitle: t.about.releasesHint,
+                onTap: () =>
+                    unawaited(openExternalLink(context, AppInfo.releases)),
               ),
             ],
           ),
@@ -116,11 +124,5 @@ class AboutScreen extends ConsumerWidget {
         ],
       ),
     );
-  }
-
-  Future<void> _open(Uri url) async {
-    if (await canLaunchUrl(url)) {
-      await launchUrl(url, mode: LaunchMode.externalApplication);
-    }
   }
 }

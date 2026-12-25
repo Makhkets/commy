@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:commy/src/di/infrastructure_providers.dart';
 import 'package:commy/src/di/repository_providers.dart';
 import 'package:commy/src/i18n/device_locale.dart';
+import 'package:commy/src/state/ip_check_endpoint.dart';
 import 'package:commy/src/state/library_providers.dart';
 import 'package:commy_domain/commy_domain.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -112,18 +113,88 @@ class SettingsController extends Notifier<CommyFailure?> {
   @override
   CommyFailure? build() => null;
 
-  /// Stores [settings] wholesale.
-  Future<void> save(AppSettings settings) async {
-    final result = await ref.read(settingsRepositoryProvider).write(settings);
-    state = result.failureOrNull;
+  // Every settings write replaces one JSON document. The next edit must
+  // read after the previous commit, even if its widget has not rebuilt yet.
+  Future<void> _tail = Future<void>.value();
+
+  Future<bool> _update(
+    AppSettings Function(AppSettings) edit, {
+    bool reset = false,
+    bool syncBoot = false,
+  }) {
+    final repository = ref.read(settingsRepositoryProvider);
+    final system = syncBoot ? ref.read(systemSettingsProvider) : null;
+    final result = _tail.then((_) async {
+      try {
+        var current = AppSettings.defaults;
+        if (!reset) {
+          final stored = await repository.read();
+          if (stored.failureOrNull case final CommyFailure failure) {
+            if (ref.mounted) {
+              state = failure;
+            }
+            return false;
+          }
+          current = stored.valueOrNull!;
+        }
+        final next = edit(current);
+        final write = await repository.write(next);
+        if (ref.mounted) {
+          state = write.failureOrNull;
+        }
+        if (!write.isOk) {
+          return false;
+        }
+        if (system != null) {
+          await system.setStartOnBoot(enabled: next.startOnBoot);
+        }
+        return true;
+      } on Object catch (error, stackTrace) {
+        if (ref.mounted) {
+          state = CommyFailure.fromCaught(error, stackTrace);
+        }
+        return false;
+      }
+    });
+    _tail = result.then<void>((_) {});
+    return result;
   }
 
   /// Turns exception E-1, the on-demand IP check, on or off.
   Future<void> setIpCheck({required bool enabled}) async {
-    final current = await _settings();
-    await save(
-      current.copyWith(ipCheckUrl: enabled ? defaultIpCheckUrl : ''),
+    await _update(
+      (current) => current.copyWith(
+        ipCheckUrl: enabled
+            ? (current.isIpCheckEnabled
+                ? current.ipCheckUrl
+                : defaultIpCheckUrl)
+            : '',
+      ),
     );
+  }
+
+  /// Saves only public endpoints. This setting lives outside the keystore.
+  Future<bool> setIpCheckUrl(String input) async {
+    final url = IpCheckEndpoint.parse(input);
+    if (url == null) {
+      return false;
+    }
+    return _update((current) => current.copyWith(ipCheckUrl: url.toString()));
+  }
+
+  /// Connects when the application opens.
+  Future<void> setAutoConnect({required bool enabled}) async {
+    await _update((current) => current.copyWith(autoConnect: enabled));
+  }
+
+  /// Changes the automatic switch to a working server.
+  Future<void> setFailover({required bool enabled}) async {
+    await _update((current) => current.copyWith(failover: enabled));
+  }
+
+  /// Shares the local proxy on the LAN.
+  Future<void> setAllowLan({required bool enabled}) async {
+    await _update((current) => current.copyWith(allowLan: enabled));
   }
 
   /// Turns "connect on boot" on or off.
@@ -133,16 +204,15 @@ class SettingsController extends Notifier<CommyFailure?> {
   /// enabled for a setting that failed to save would be the very defect this
   /// method exists to close — a switch and a mechanism that disagree.
   Future<void> setStartOnBoot({required bool enabled}) async {
-    await save((await _settings()).copyWith(startOnBoot: enabled));
-    if (state != null) {
-      return;
-    }
-    await ref.read(systemSettingsProvider).setStartOnBoot(enabled: enabled);
+    await _update(
+      (current) => current.copyWith(startOnBoot: enabled),
+      syncBoot: true,
+    );
   }
 
   /// Hides or shows servers that failed their last probe.
   Future<void> setHideUnavailable({required bool enabled}) async {
-    await save((await _settings()).copyWith(hideUnavailable: enabled));
+    await _update((current) => current.copyWith(hideUnavailable: enabled));
   }
 
   /// Switches the device identifier (HWID) on subscription requests.
@@ -150,7 +220,7 @@ class SettingsController extends Notifier<CommyFailure?> {
   /// Read by `StoredDeviceIdentity` on the next fetch; nothing is sent, and
   /// nothing is even generated, while it is off.
   Future<void> setSendDeviceId({required bool enabled}) async {
-    await save((await _settings()).copyWith(sendDeviceId: enabled));
+    await _update((current) => current.copyWith(sendDeviceId: enabled));
   }
 
   /// Forgets the device identifier; the next subscription request makes a new
@@ -162,43 +232,43 @@ class SettingsController extends Notifier<CommyFailure?> {
 
   /// How often rule sets on disk are fetched again, in days; 0 turns it off.
   Future<void> setRuleSetUpdateDays(int days) async {
-    await save((await _settings()).copyWith(ruleSetUpdateDays: days));
+    await _update((current) => current.copyWith(ruleSetUpdateDays: days));
   }
 
   /// Changes how the servers inside each list are ordered.
   Future<void> setNodeSort(NodeSort sort) async {
-    await save((await _settings()).copyWith(nodeSort: sort));
+    await _update((current) => current.copyWith(nodeSort: sort));
   }
 
   /// Switches the theme.
   Future<void> setThemeMode(AppThemeMode mode) async {
-    await save((await _settings()).copyWith(themeMode: mode));
+    await _update((current) => current.copyWith(themeMode: mode));
   }
 
   /// Makes the interface's text smaller or larger than the system's.
   Future<void> setTextSize(AppTextSize size) async {
-    await save((await _settings()).copyWith(textSize: size));
+    await _update((current) => current.copyWith(textSize: size));
   }
 
   /// Keeps the app still — on top of the system's own setting.
   Future<void> setReduceMotion({required bool enabled}) async {
-    await save((await _settings()).copyWith(reduceMotion: enabled));
+    await _update((current) => current.copyWith(reduceMotion: enabled));
   }
 
   /// Switches the language. An empty string means "follow the system".
   Future<void> setLocale(String? locale) async {
-    await save((await _settings()).copyWith(locale: locale ?? ''));
+    await _update((current) => current.copyWith(locale: locale ?? ''));
   }
 
   /// Raises or lowers how much the core is asked to log.
   Future<void> setLogLevel(LogLevel level) async {
-    await save((await _settings()).copyWith(logLevel: level));
+    await _update((current) => current.copyWith(logLevel: level));
   }
 
   /// Chooses how servers are timed. Takes effect on the next measurement; a
   /// running tunnel has nothing to reload for it.
   Future<void> setPingMethod(PingMethod method) async {
-    await save((await _settings()).copyWith(pingMethod: method));
+    await _update((current) => current.copyWith(pingMethod: method));
   }
 
   /// Stores a whole routing policy.
@@ -227,8 +297,9 @@ class SettingsController extends Notifier<CommyFailure?> {
   /// user who wants the request to be impossible rather than merely unused
   /// clears the field, and the buttons that would make it go away.
   Future<void> setRuleSetSource(String template) async {
-    final settings = await _settings();
-    await save(settings.copyWith(ruleSetSource: template.trim()));
+    await _update(
+      (current) => current.copyWith(ruleSetSource: template.trim()),
+    );
   }
 
   /// Turns exception E-3, the advertising block lists, on or off.
@@ -382,24 +453,14 @@ class SettingsController extends Notifier<CommyFailure?> {
   /// [setStartOnBoot] does it.
   ///
   /// Returns whether the write went through.
-  Future<bool> resetAppSettings() async {
-    await save(AppSettings.defaults);
-    if (state != null) {
-      return false;
-    }
-    await ref
-        .read(systemSettingsProvider)
-        .setStartOnBoot(enabled: AppSettings.defaults.startOnBoot);
-    return true;
-  }
+  Future<bool> resetAppSettings() => _update(
+        (_) => AppSettings.defaults,
+        reset: true,
+        syncBoot: true,
+      );
 
   /// Clears the last failure once it has been shown.
   void clear() => state = null;
-
-  Future<AppSettings> _settings() async {
-    final result = await ref.read(settingsRepositoryProvider).read();
-    return result.valueOrNull ?? AppSettings.defaults;
-  }
 
   Future<RoutingPolicy> _routing() async {
     final result = await ref.read(routingRepositoryProvider).read();

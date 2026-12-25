@@ -6,6 +6,7 @@ import 'package:commy/src/router/app_routes.dart';
 import 'package:commy/src/router/app_sections.dart';
 import 'package:commy/src/screens/home/widgets/node_row.dart';
 import 'package:commy/src/screens/settings/backup_section.dart';
+import 'package:commy/src/screens/settings/ip_check_sheet.dart';
 import 'package:commy/src/screens/settings/rule_sets_screen.dart';
 import 'package:commy/src/state/library_providers.dart';
 import 'package:commy/src/state/settings_controller.dart';
@@ -142,7 +143,7 @@ class _Body extends ConsumerWidget {
                 value: settings.autoConnect,
                 semanticLabel: t.settings.connection.autoConnect,
                 onChanged: (value) => unawaited(
-                  controller.save(settings.copyWith(autoConnect: value)),
+                  controller.setAutoConnect(enabled: value),
                 ),
               ),
             ),
@@ -176,7 +177,7 @@ class _Body extends ConsumerWidget {
                 value: settings.hideUnavailable,
                 semanticLabel: t.settings.connection.hideUnavailable,
                 onChanged: (value) => unawaited(
-                  controller.save(settings.copyWith(hideUnavailable: value)),
+                  controller.setHideUnavailable(enabled: value),
                 ),
               ),
             ),
@@ -188,19 +189,21 @@ class _Body extends ConsumerWidget {
                 value: settings.failover,
                 semanticLabel: t.settings.connection.failover,
                 onChanged: (value) => unawaited(
-                  controller.save(settings.copyWith(failover: value)),
+                  controller.setFailover(enabled: value),
                 ),
               ),
             ),
             SettingsTile(
               icon: CommyIcons.globe,
               title: t.settings.connection.allowLan,
-              subtitle: t.settings.connection.allowLanHint,
+              subtitle: settings.allowLan
+                  ? t.settings.connection.lanActive(port: settings.mixedPort)
+                  : t.settings.connection.allowLanHint,
               trailing: CommySwitch(
                 value: settings.allowLan,
                 semanticLabel: t.settings.connection.allowLan,
                 onChanged: (value) => unawaited(
-                  controller.save(settings.copyWith(allowLan: value)),
+                  controller.setAllowLan(enabled: value),
                 ),
               ),
             ),
@@ -212,6 +215,11 @@ class _Body extends ConsumerWidget {
         SectionLabel(t.settings.ping.title),
         SettingsSection(
           children: <Widget>[
+            SettingsTile(
+              title: t.settings.silence.probeHost,
+              subtitle: _hostText(t, settings.latencyProbeUrl),
+              isMonospaceSubtitle: true,
+            ),
             for (final method in PingMethod.values)
               SettingsTile(
                 title: _pingLabel(t, method),
@@ -325,9 +333,21 @@ class _SilencePanel extends ConsumerWidget {
         if (subscription.recovery case final SubscriptionRecovery recovery)
           recovery,
     ];
+    final onDisk = ref.watch(ruleSetsProvider).value ?? const <RuleSet>[];
     final blockListMissing = (routing?.blockAds ?? false) &&
-        !(ref.watch(ruleSetsProvider).value ?? const <RuleSet>[])
-            .any((set) => set.tag == RouteSectionBuilder.adsRuleSetTag);
+        !onDisk.any((set) => set.tag == RouteSectionBuilder.adsRuleSetTag);
+    final tags = {
+      RouteSectionBuilder.adsRuleSetTag,
+      for (final set in onDisk) set.tag,
+      if (routing != null)
+        ...RouteSectionBuilder.requiredRuleSets(
+          routing: routing,
+          platform: ref.watch(configPlatformProvider),
+        ),
+    };
+    final enabled = recovering.where((source) => source.enabled);
+    final mirrors = _hosts(enabled.expand((source) => source.mirrors));
+    final points = _hosts(enabled.expand((source) => source.rendezvous));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -388,7 +408,7 @@ class _SilencePanel extends ConsumerWidget {
               // The host, before anything is sent to it: docs/09 asks that
               // the user see where an exception's request goes before it
               // goes, and this row said when but not where.
-              subtitle: '${_ipCheckHost(settings)}${NodeRow.separator}'
+              subtitle: '${_ipCheckHost(t, settings)}${NodeRow.separator}'
                   '${t.settings.silence.ipCheckHint}',
               isMonospaceSubtitle: true,
               trailing: CommySwitch(
@@ -399,6 +419,15 @@ class _SilencePanel extends ConsumerWidget {
                 ),
               ),
             ),
+            if (settings.isIpCheckEnabled)
+              SettingsTile(
+                icon: CommyIcons.settings,
+                title: t.settings.silence.editIpCheck,
+                subtitle: t.settings.silence.endpointHint,
+                onTap: () => unawaited(
+                  IpCheckSheet.show(context, settings.ipCheckUrl, controller),
+                ),
+              ),
             SettingsTile(
               icon: CommyIcons.routing,
               title: t.settings.silence.ruleSets,
@@ -410,7 +439,6 @@ class _SilencePanel extends ConsumerWidget {
                       ),
                     )
                   : t.settings.silence.ruleSetsHint,
-              isMonospaceSubtitle: true,
               trailing: CommySwitch(
                 value: routing?.mode == RoutingMode.rules,
                 semanticLabel: t.settings.silence.ruleSets,
@@ -425,7 +453,6 @@ class _SilencePanel extends ConsumerWidget {
               subtitle: blockListMissing
                   ? t.settings.silence.blockListsMissing
                   : t.settings.silence.blockListsHint,
-              isMonospaceSubtitle: !blockListMissing,
               trailing: CommySwitch(
                 value: routing?.blockAds ?? false,
                 semanticLabel: t.settings.silence.blockLists,
@@ -437,12 +464,28 @@ class _SilencePanel extends ConsumerWidget {
                   ? () => context.go(AppRoutes.ruleSets)
                   : null,
             ),
-            if (recovering.isNotEmpty)
+            SettingsTile(
+              icon: CommyIcons.document,
+              title: t.settings.silence.ruleSource,
+              subtitle: _ruleSources(t, settings, tags),
+              isMonospaceSubtitle: settings.isRuleSetSourceEnabled,
+              onTap: () => context.go(AppRoutes.ruleSets),
+            ),
+            if (mirrors.isNotEmpty)
+              SettingsTile(
+                icon: CommyIcons.server,
+                title: t.settings.silence.mirrors,
+                subtitle: '$mirrors${NodeRow.separator}'
+                    '${t.settings.silence.mirrorsHint}',
+              ),
+            if (points.isNotEmpty || (recovering.isNotEmpty && mirrors.isEmpty))
               SettingsTile(
                 icon: CommyIcons.lock,
                 title: t.settings.silence.recovery,
-                subtitle: _recoveryHosts(t, recovering),
-                isMonospaceSubtitle: true,
+                subtitle: points.isEmpty
+                    ? t.settings.silence.recoveryOff
+                    : '$points${NodeRow.separator}'
+                        '${t.settings.silence.recoveryHint}',
               ),
           ],
         ),
@@ -465,19 +508,30 @@ class _SilencePanel extends ConsumerWidget {
   }
 }
 
-/// The meeting points exception E-4 may ask, and when; or that every card
-/// has it switched off. Switched per subscription, in its menu.
-String _recoveryHosts(Translations t, List<SubscriptionRecovery> recovering) {
+/// Keep paths, account names and query strings off a screen users may
+/// share to explain their settings. A malformed URL must never fall back
+/// to the original input.
+String _hosts(Iterable<Uri> urls) {
   final hosts = <String>{
-    for (final recovery in recovering)
-      if (recovery.enabled)
-        for (final point in recovery.rendezvous) point.host,
-  };
-  if (hosts.isEmpty) {
-    return t.settings.silence.recoveryOff;
+    for (final url in urls)
+      if (url.host.isNotEmpty && !url.host.contains('%')) url.host,
+  }.toList()
+    ..sort();
+  return hosts.join(', ');
+}
+
+String _hostText(Translations t, String input) {
+  final url = Uri.tryParse(input.trim());
+  final host = url == null ? '' : _hosts([url]);
+  return host.isEmpty ? t.settings.silence.invalidSource : host;
+}
+
+String _ruleSources(Translations t, AppSettings settings, Set<String> tags) {
+  if (!settings.isRuleSetSourceEnabled) {
+    return t.settings.silence.noSource;
   }
-  return '${hosts.join(', ')}${NodeRow.separator}'
-      '${t.settings.silence.recoveryHint}';
+  final hosts = _hosts(tags.map(settings.ruleSetUrl).whereType<Uri>());
+  return hosts.isEmpty ? t.settings.silence.invalidSource : hosts;
 }
 
 /// Forgets the device identifier and says which of the two things happened.
@@ -576,10 +630,9 @@ void _saySo(
 
 /// The host exception E-1 asks: the configured one, or the one switching it
 /// on would configure.
-String _ipCheckHost(AppSettings settings) {
+String _ipCheckHost(Translations t, AppSettings settings) {
   final url = settings.isIpCheckEnabled
       ? settings.ipCheckUrl
       : SettingsController.defaultIpCheckUrl;
-  final host = Uri.tryParse(url)?.host ?? '';
-  return host.isEmpty ? url : host;
+  return _hostText(t, url);
 }

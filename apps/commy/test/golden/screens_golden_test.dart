@@ -8,7 +8,9 @@ import 'package:commy/src/screens/home/home_screen.dart';
 import 'package:commy/src/screens/home/widgets/node_picker_sheet.dart';
 import 'package:commy/src/screens/home/widgets/user_agent_sheet.dart';
 import 'package:commy/src/screens/import/qr_scan_sheet.dart';
+import 'package:commy/src/screens/settings/about_screen.dart';
 import 'package:commy/src/screens/settings/backup_password_sheet.dart';
+import 'package:commy/src/screens/settings/ip_check_sheet.dart';
 import 'package:commy/src/screens/settings/routing_screen.dart';
 import 'package:commy/src/screens/settings/settings_screen.dart';
 import 'package:commy/src/state/measurement_controller.dart';
@@ -436,8 +438,11 @@ void main() {
   // are the three ways of timing a server under "Ping".
   screenGolden(
     'settings',
-    size: const Size(390, 2350),
+    size: const Size(390, 2900),
     screen: const SettingsScreen(),
+    harness: () => CommyTestHarness(
+      settings: const AppSettings(ipCheckUrl: 'https://exit.example/ip'),
+    ),
     seed: (harness) => harness.routingRepository.write(
       RoutingPolicy.defaults.copyWith(blockAds: true),
     ),
@@ -447,6 +452,23 @@ void main() {
   // is the one sentence standing between a user and a backup nobody can
   // open, so it is photographed, not just asserted.
   final t = Translations();
+  screenGolden('about', screen: const AboutScreen());
+  screenGolden(
+    'ip_check_service',
+    size: const Size(390, 560),
+    screen: Scaffold(
+      body: Align(
+        alignment: Alignment.bottomCenter,
+        child: CommySheetSurface(
+          title: t.settings.silence.editIpCheck,
+          child: IpCheckSheet(
+            current: 'https://exit.example/ip',
+            onSave: (_) async => true,
+          ),
+        ),
+      ),
+    ),
+  );
   screenGolden(
     'backup_password',
     size: const Size(390, 560),

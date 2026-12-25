@@ -234,6 +234,19 @@ void main() {
     expect(launch['useWebView'], isFalse);
   });
 
+  testWidgets('the releases page only opens on request', (tester) async {
+    await pumpScreen(tester);
+    expect(calls, isEmpty);
+    await tester.tap(find.text(t.about.releases));
+    await tester.pumpAndSettle();
+    expect(calls.map((call) => call.method), ['canLaunch', 'launch']);
+    expect(
+      calls.last.arguments,
+      containsPair('url', '${AppInfo.repository}/releases'),
+    );
+    expect(calls.last.arguments, containsPair('useWebView', false));
+  });
+
   testWidgets('a platform that cannot open the link is not asked to',
       (tester) async {
     canLaunch = false;
@@ -243,6 +256,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(calls.map((call) => call.method).toList(), <String>['canLaunch']);
+    expect(find.text(t.common.linkFailed), findsOneWidget);
   });
 
   testWidgets('a build that cannot encrypt the database file says so',

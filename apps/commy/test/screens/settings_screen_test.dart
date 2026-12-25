@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:commy/gen/strings.g.dart';
 import 'package:commy/src/di/infrastructure_providers.dart';
 import 'package:commy/src/di/repository_providers.dart';
+import 'package:commy/src/screens/settings/ip_check_sheet.dart';
 import 'package:commy/src/screens/settings/settings_screen.dart';
 import 'package:commy/src/state/library_providers.dart';
 import 'package:commy/src/state/settings_controller.dart';
@@ -134,6 +135,105 @@ void main() {
         matcher: matcher,
         action: RuleAction.direct,
       );
+
+  testWidgets('only the configured service hosts are displayed',
+      (tester) async {
+    await pumpScreen(
+      tester,
+      settings: const AppSettings(
+        ipCheckUrl: 'bad-input-never-echo-this',
+        ruleSetSource:
+            'https://{kind}.lists.example/private/{tag}.srs?key=hidden',
+        latencyProbeUrl: 'https://ping.example/test?apikey=hidden',
+      ),
+      policy: RoutingPolicy.defaults.copyWith(
+        mode: RoutingMode.rules,
+        rules: [rule('geoip:de')],
+      ),
+    );
+    expect(find.textContaining('geosite.lists.example'), findsOneWidget);
+    expect(find.textContaining('geoip.lists.example'), findsOneWidget);
+    expect(find.text('ping.example'), findsOneWidget);
+    expect(
+      find.textContaining(t.settings.silence.invalidSource),
+      findsOneWidget,
+    );
+    expect(find.textContaining('never-echo'), findsNothing);
+    expect(find.textContaining('private/'), findsNothing);
+    expect(find.textContaining('key=hidden'), findsNothing);
+  });
+
+  testWidgets('a disabled source is named and LAN sharing names the port',
+      (tester) async {
+    await pumpScreen(
+      tester,
+      settings: const AppSettings(
+        ruleSetSource: '',
+        allowLan: true,
+        mixedPort: 7443,
+      ),
+    );
+    expect(find.text(t.settings.silence.noSource), findsOneWidget);
+    expect(
+      find.text(t.settings.connection.lanActive(port: 7443)),
+      findsOneWidget,
+    );
+    expect(find.text(t.settings.silence.editIpCheck), findsNothing);
+  });
+
+  testWidgets('the IP editor validates, saves and resets without a probe',
+      (tester) async {
+    final labels = t.settings.silence;
+    await pumpScreen(tester);
+    await tester.tap(switchFor(labels.ipCheck));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(labels.editIpCheck));
+    await tester.pumpAndSettle();
+    final input = find.byType(CommyTextField);
+    await tester.enterText(input, 'https://user:pass@ip.example/test');
+    await tester.tap(find.text(t.common.save));
+    await tester.pumpAndSettle();
+    expect(find.text(labels.endpointInvalid), findsOneWidget);
+    expect((await stored()).ipCheckUrl, SettingsController.defaultIpCheckUrl);
+    const service = 'https://exit.example/v1/ip';
+    await tester.enterText(input, '  $service  ');
+    await tester.tap(find.text(t.common.save));
+    await tester.pumpAndSettle();
+    expect(find.byType(IpCheckSheet), findsNothing);
+    expect((await stored()).ipCheckUrl, service);
+    expect(find.textContaining('exit.example'), findsOneWidget);
+    expect(find.textContaining('/v1/ip'), findsNothing);
+    await tester.tap(find.text(labels.editIpCheck));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(labels.endpointReset));
+    await tester.pumpAndSettle();
+    expect((await stored()).ipCheckUrl, service);
+    await tester.tap(find.text(t.common.save));
+    await tester.pumpAndSettle();
+    expect((await stored()).ipCheckUrl, SettingsController.defaultIpCheckUrl);
+    await tester.tap(switchFor(labels.ipCheck));
+    await tester.pumpAndSettle();
+    expect((await stored()).ipCheckUrl, isEmpty);
+    expect(find.text(labels.editIpCheck), findsNothing);
+  });
+
+  testWidgets('a rejected write keeps the endpoint draft open', (tester) async {
+    const current = 'https://initial.example/ip';
+    const draft = 'https://other.example/ip';
+    await pumpScreen(
+      tester,
+      settings: const AppSettings(ipCheckUrl: current),
+      settingsWritable: false,
+    );
+    await tester.tap(find.text(t.settings.silence.editIpCheck));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(CommyTextField), draft);
+    await tester.tap(find.text(t.common.save));
+    await tester.pumpAndSettle();
+    expect(find.text(t.settings.silence.endpointSaveFailed), findsOneWidget);
+    expect(find.text(draft), findsOneWidget);
+    expect((await stored()).ipCheckUrl, current);
+  });
 
   testWidgets('the silence panel holds three exceptions and no more',
       (tester) async {

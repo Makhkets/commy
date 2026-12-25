@@ -9,6 +9,7 @@ import 'package:commy/src/state/auto_refresh_notice.dart';
 import 'package:commy/src/state/library_providers.dart';
 import 'package:commy/src/state/measurement_controller.dart';
 import 'package:commy/src/state/measurement_report.dart';
+import 'package:commy/src/state/settings_controller.dart';
 import 'package:commy/src/state/tunnel_controller.dart';
 import 'package:commy/src/state/unreadable_file_notice.dart';
 import 'package:commy/src/widgets/toast_messenger.dart';
@@ -49,6 +50,16 @@ class _NoticeHostState extends ConsumerState<NoticeHost> {
   @override
   Widget build(BuildContext context) {
     ref
+      ..listen<CommyFailure?>(settingsControllerProvider, (_, failure) {
+        if (failure != null) {
+          ToastMessenger.show(
+            context,
+            message: FailureText.of(failure, Translations.of(context)).message,
+            tone: CommyTone.error,
+            icon: CommyIcons.warning,
+          );
+        }
+      })
       ..listen<TunnelActionState>(tunnelControllerProvider, (previous, next) {
         final notice = next.notice;
         if (notice == null || notice == previous?.notice) {
