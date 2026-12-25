@@ -136,6 +136,73 @@ void main() {
         action: RuleAction.direct,
       );
 
+  Future<void> startSearch(WidgetTester tester, String query) async {
+    await tester.tap(find.byIcon(CommyIcons.search));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(SearchField), query);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('settings search keeps the matching control live',
+      (tester) async {
+    await pumpScreen(tester);
+    final labels = t.settings.connection;
+    await startSearch(
+      tester,
+      '  ${labels.title}  ${labels.autoConnect.toUpperCase()}  ',
+    );
+    expect(find.text(labels.autoConnect), findsOneWidget);
+    expect(find.text(labels.allowLan), findsNothing);
+    expect(find.text(t.settings.reset.title), findsNothing);
+    await tester.tap(switchFor(labels.autoConnect));
+    await tester.pumpAndSettle();
+    expect((await stored()).autoConnect, isTrue);
+    expect(switchValue(tester, labels.autoConnect), isTrue);
+    await tester.tap(
+      find.byWidgetPredicate(
+        (w) =>
+            w is CommyIconButton && w.semanticLabel == t.settings.closeSearch,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(SearchField), findsNothing);
+    expect(find.text(labels.allowLan), findsOneWidget);
+  });
+
+  testWidgets('search matches visible hosts but never the private path',
+      (tester) async {
+    await pumpScreen(
+      tester,
+      settings:
+          const AppSettings(ipCheckUrl: 'https://exit.example/hidden-path'),
+    );
+    await startSearch(tester, 'EXit.example');
+    expect(switchFor(t.settings.silence.ipCheck), findsOneWidget);
+    await tester.enterText(find.byType(SearchField), 'hidden-path');
+    await tester.pumpAndSettle();
+    expect(find.text(t.settings.noMatches), findsOneWidget);
+    await tester.tap(find.text(t.settings.clearSearch));
+    await tester.pumpAndSettle();
+    expect(find.text(t.settings.noMatches), findsNothing);
+    expect(find.text(t.settings.sections), findsOneWidget);
+    expect(
+      tester.widget<EditableText>(find.byType(EditableText)).controller.text,
+      isEmpty,
+    );
+  });
+
+  testWidgets('a backup search keeps only the matching guarded action',
+      (tester) async {
+    await pumpScreen(tester);
+    await startSearch(tester, t.settings.backup.restore);
+    expect(
+      find.widgetWithText(SettingsTile, t.settings.backup.restore),
+      findsOneWidget,
+    );
+    expect(find.text(t.settings.backup.export), findsNothing);
+    expect(find.text(t.settings.sections), findsNothing);
+  });
+
   testWidgets('only the configured service hosts are displayed',
       (tester) async {
     await pumpScreen(

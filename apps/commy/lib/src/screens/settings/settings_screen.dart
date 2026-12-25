@@ -21,44 +21,118 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-/// Settings: the four sections, the network-silence panel, and connection.
-///
-/// The silence panel is not decoration and not marketing. Rule R1 says the
-/// list of outgoing requests is closed; this screen is where that list is
-/// visible and switchable, and the closing line says a fourth entry cannot
-/// appear without changing this screen. Layout follows
-/// docs/design-refs/08-settings.png.
-class SettingsScreen extends ConsumerWidget {
+/// The settings index. Searching reuses each row's live value and action.
+class SettingsScreen extends ConsumerStatefulWidget {
   /// Creates the screen.
   const SettingsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+  final _query = TextEditingController();
+  bool _searching = false;
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  void _toggleSearch() {
+    _query.clear();
+    setState(() => _searching = !_searching);
+  }
+
+  void _clearSearch() {
+    _query.clear();
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final t = Translations.of(context);
     final settings = ref.watch(settingsProvider);
     final routing = ref.watch(routingPolicyProvider).value;
 
-    return AdaptiveScaffold(
-      destinations: AppSection.destinationsFor(t),
-      selectedIndex: AppSection.settings.index,
-      onDestinationSelected: (index) => AppSection.select(context, index),
-      appBar: CommyAppBar.section(
-        title: t.settings.title,
-        backSemanticLabel: t.a11y.back,
-        onBack: () => context.go(AppRoutes.home),
+    final label = _searching ? t.settings.closeSearch : t.settings.find;
+    final spacing = context.spacing;
+    final body = AsyncSection<AppSettings>(
+      value: settings,
+      skeleton: const ListSkeleton(rows: 6, hasHeader: true),
+      onRetry: () => ref.invalidate(settingsProvider),
+      builder: (context, value) => _Body(
+        settings: value,
+        routing: routing,
+        query: _query.text,
+        onClear: _clearSearch,
       ),
-      body: AsyncSection<AppSettings>(
-        value: settings,
-        skeleton: const ListSkeleton(rows: 6, hasHeader: true),
-        onRetry: () => ref.invalidate(settingsProvider),
-        builder: (context, value) => _Body(settings: value, routing: routing),
+    );
+    return PopScope(
+      canPop: !_searching,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && _searching) {
+          _toggleSearch();
+        }
+      },
+      child: AdaptiveScaffold(
+        destinations: AppSection.destinationsFor(t),
+        selectedIndex: AppSection.settings.index,
+        onDestinationSelected: (index) => AppSection.select(context, index),
+        appBar: CommyAppBar.section(
+          title: t.settings.title,
+          backSemanticLabel: t.a11y.back,
+          onBack: _searching ? _toggleSearch : () => context.go(AppRoutes.home),
+          actions: [
+            CommyIconButton(
+              icon: _searching ? CommyIcons.close : CommyIcons.search,
+              semanticLabel: label,
+              tooltip: label,
+              onPressed: _toggleSearch,
+            ),
+          ],
+        ),
+        body: _searching
+            ? Column(
+                children: [
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      spacing.s4,
+                      spacing.s2,
+                      spacing.s4,
+                      spacing.s1,
+                    ),
+                    child: SearchField(
+                      controller: _query,
+                      autofocus: true,
+                      hintText: t.settings.find,
+                      clearSemanticLabel: t.a11y.clearField,
+                      onClear: _clearSearch,
+                      onChanged: (_) => setState(() {}),
+                    ),
+                  ),
+                  Expanded(child: body),
+                ],
+              )
+            : body,
       ),
     );
   }
 }
 
 class _Body extends ConsumerWidget {
-  const _Body({required this.settings, required this.routing});
+  const _Body({
+    required this.settings,
+    required this.routing,
+    required this.query,
+    required this.onClear,
+  });
+
+  static final _spaces = RegExp(r'\s+');
+
+  final String query;
+  final VoidCallback onClear;
 
   final AppSettings settings;
   final RoutingPolicy? routing;
@@ -69,194 +143,279 @@ class _Body extends ConsumerWidget {
     final spacing = context.spacing;
     final controller = ref.read(settingsControllerProvider.notifier);
 
-    return ListView(
-      padding: EdgeInsets.only(bottom: spacing.s10),
-      children: <Widget>[
-        SectionLabel(t.settings.sections),
-        SettingsSection(
-          showsIcons: true,
-          children: <Widget>[
+    final normalized = query.trim().toLowerCase();
+    final terms =
+        normalized.isEmpty ? const <String>[] : normalized.split(_spaces);
+    final searching = terms.isNotEmpty;
+
+    List<Widget> group(
+      String label,
+      List<SettingsTile> entries, {
+      bool icons = false,
+    }) {
+      bool matches(SettingsTile tile) {
+        final words = [
+          label,
+          tile.title,
+          if (tile.subtitle case final String subtitle) subtitle,
+          if (tile.value case final String value) value,
+        ].join(' ').toLowerCase();
+        return terms.every(words.contains);
+      }
+
+      final tiles = searching ? entries.where(matches).toList() : entries;
+      if (tiles.isEmpty) {
+        return const [];
+      }
+      return [
+        SectionLabel(label),
+        SettingsSection(showsIcons: icons, children: tiles),
+      ];
+    }
+
+    final network = _networkRows(context, ref, settings);
+    final sections = <Widget>[
+      ...group(
+        t.settings.sections,
+        [
+          SettingsTile(
+            icon: CommyIcons.routing,
+            title: t.settings.routing,
+            subtitle: _routingSubtitle(t),
+            onTap: () => context.go(AppRoutes.routing),
+          ),
+          SettingsTile(
+            icon: CommyIcons.diagnostics,
+            title: t.settings.diagnostics,
+            subtitle: t.settings.diagnosticsSubtitle,
+            onTap: () => context.go(AppRoutes.diagnosticsLogs),
+          ),
+          SettingsTile(
+            icon: CommyIcons.settings,
+            title: t.settings.appearance,
+            subtitle: t.settings.appearanceSubtitle,
+            onTap: () => context.go(AppRoutes.appearance),
+          ),
+          SettingsTile(
+            icon: CommyIcons.info,
+            title: t.settings.about,
+            subtitle: t.settings.aboutSubtitle,
+            onTap: () => context.go(AppRoutes.about),
+          ),
+        ],
+        icons: true,
+      ),
+      if (searching) ...[
+        ...group(
+          t.settings.routing,
+          [
             SettingsTile(
               icon: CommyIcons.routing,
-              title: t.settings.routing,
-              subtitle: _routingSubtitle(t),
-              onTap: () => context.go(AppRoutes.routing),
+              title: t.routing.dns,
+              onTap: () => context.go(AppRoutes.dns),
             ),
-            SettingsTile(
-              icon: CommyIcons.diagnostics,
-              title: t.settings.diagnostics,
-              subtitle: t.settings.diagnosticsSubtitle,
-              onTap: () => context.go(AppRoutes.diagnosticsLogs),
-            ),
-            SettingsTile(
-              icon: CommyIcons.settings,
-              title: t.settings.appearance,
-              subtitle: t.settings.appearanceSubtitle,
-              onTap: () => context.go(AppRoutes.appearance),
-            ),
-            SettingsTile(
-              icon: CommyIcons.info,
-              title: t.settings.about,
-              subtitle: t.settings.aboutSubtitle,
-              onTap: () => context.go(AppRoutes.about),
-            ),
-          ],
-        ),
-        SizedBox(height: spacing.s5),
-        _SilencePanel(settings: settings),
-        // Right under the list of what leaves the device, because it is one
-        // more thing that does — to a host the user entered, so not an
-        // exception to rule R1, but an identifier all the same, and an
-        // identifier sent without a word here would make the panel above a
-        // half-truth.
-        SectionLabel(t.settings.identity.title),
-        SettingsSection(
-          children: <Widget>[
             SettingsTile(
               icon: CommyIcons.server,
-              title: t.settings.identity.send,
-              subtitle: t.settings.identity.sendHint,
-              trailing: CommySwitch(
-                value: settings.sendDeviceId,
-                semanticLabel: t.settings.identity.send,
-                onChanged: (value) => unawaited(
-                  controller.setSendDeviceId(enabled: value),
-                ),
-              ),
-            ),
-            SettingsTile(
-              icon: CommyIcons.refresh,
-              title: t.settings.identity.reset,
-              subtitle: t.settings.identity.resetHint,
-              onTap: () => unawaited(_resetDeviceId(context, controller)),
-            ),
-          ],
-        ),
-        SectionLabel(t.settings.connection.title),
-        SettingsSection(
-          children: <Widget>[
-            SettingsTile(
-              icon: CommyIcons.power,
-              title: t.settings.connection.autoConnect,
-              subtitle: t.settings.connection.autoConnectHint,
-              trailing: CommySwitch(
-                value: settings.autoConnect,
-                semanticLabel: t.settings.connection.autoConnect,
-                onChanged: (value) => unawaited(
-                  controller.setAutoConnect(enabled: value),
-                ),
-              ),
-            ),
-            SettingsTile(
-              icon: CommyIcons.clock,
-              title: t.settings.connection.startOnBoot,
-              subtitle: t.settings.connection.startOnBootHint,
-              trailing: CommySwitch(
-                value: settings.startOnBoot,
-                semanticLabel: t.settings.connection.startOnBoot,
-                onChanged: (value) => unawaited(
-                  controller.setStartOnBoot(enabled: value),
-                ),
-              ),
-            ),
-            // Not a switch. Blocking traffic when the tunnel dies is a promise
-            // this process cannot keep — a killed process blocks nothing — so
-            // the row names the mechanism that can keep it, says it belongs to
-            // the system, and opens it.
-            SettingsTile(
-              icon: CommyIcons.block,
-              title: t.settings.connection.killSwitch,
-              subtitle: t.settings.connection.killSwitchHint,
-              onTap: () => unawaited(_openVpnSettings(context, ref)),
-            ),
-            SettingsTile(
-              icon: CommyIcons.offline,
-              title: t.settings.connection.hideUnavailable,
-              subtitle: t.settings.connection.hideUnavailableHint,
-              trailing: CommySwitch(
-                value: settings.hideUnavailable,
-                semanticLabel: t.settings.connection.hideUnavailable,
-                onChanged: (value) => unawaited(
-                  controller.setHideUnavailable(enabled: value),
-                ),
-              ),
-            ),
-            SettingsTile(
-              icon: CommyIcons.refresh,
-              title: t.settings.connection.failover,
-              subtitle: t.settings.connection.failoverHint,
-              trailing: CommySwitch(
-                value: settings.failover,
-                semanticLabel: t.settings.connection.failover,
-                onChanged: (value) => unawaited(
-                  controller.setFailover(enabled: value),
-                ),
-              ),
+              title: t.routing.apps,
+              onTap: () => context.go(AppRoutes.apps),
             ),
             SettingsTile(
               icon: CommyIcons.globe,
-              title: t.settings.connection.allowLan,
-              subtitle: settings.allowLan
-                  ? t.settings.connection.lanActive(port: settings.mixedPort)
-                  : t.settings.connection.allowLanHint,
-              trailing: CommySwitch(
-                value: settings.allowLan,
-                semanticLabel: t.settings.connection.allowLan,
-                onChanged: (value) => unawaited(
-                  controller.setAllowLan(enabled: value),
-                ),
-              ),
+              title: t.routing.ruleSets,
+              onTap: () => context.go(AppRoutes.ruleSets),
             ),
           ],
+          icons: true,
         ),
-        // How the servers in the list are timed. Three rows and a radio, as
-        // on the appearance screen: a choice of one, with the reason for each
-        // written under it, because the three answer different questions.
-        SectionLabel(t.settings.ping.title),
-        SettingsSection(
-          children: <Widget>[
-            SettingsTile(
-              title: t.settings.silence.probeHost,
-              subtitle: _hostText(t, settings.latencyProbeUrl),
-              isMonospaceSubtitle: true,
-            ),
-            for (final method in PingMethod.values)
+        ...group(
+          t.settings.diagnostics,
+          [
+            for (final (name, route) in [
+              (t.diagnostics.logs, AppRoutes.diagnosticsLogs),
+              (t.diagnostics.connections, AppRoutes.diagnosticsConnections),
+              (t.diagnostics.configTitle, AppRoutes.diagnosticsConfig),
+              (t.diagnostics.stats, AppRoutes.diagnosticsStats),
+            ])
               SettingsTile(
-                title: _pingLabel(t, method),
-                subtitle: _pingHint(t, method),
-                selected: settings.pingMethod == method,
-                trailing: CommyRadio<PingMethod>(
-                  value: method,
-                  groupValue: settings.pingMethod,
-                  onChanged: (value) =>
-                      unawaited(controller.setPingMethod(value)),
-                ),
-                onTap: () => unawaited(controller.setPingMethod(method)),
+                title: name,
+                onTap: () => context.go(route),
               ),
           ],
         ),
-        // Next to Reset on purpose: restoring replaces as much as a reset
-        // does, and saving is what makes either of them safe to try.
-        const BackupSection(),
-        // Last, and each behind a question: the two rows on this screen
-        // that undo more than they do.
-        SectionLabel(t.settings.reset.title),
-        SettingsSection(
-          children: <Widget>[
-            SettingsTile(
-              icon: CommyIcons.routing,
-              title: t.settings.reset.network,
-              subtitle: t.settings.reset.networkHint,
-              onTap: () => unawaited(_resetNetwork(context, controller)),
+        ...group(t.settings.silence.title, network),
+      ] else ...[
+        SizedBox(height: spacing.s5),
+        _SilencePanel(rows: network),
+      ],
+      // Right under the list of what leaves the device, because it is one
+      // more thing that does — to a host the user entered, so not an
+      // exception to rule R1, but an identifier all the same, and an
+      // identifier sent without a word here would make the panel above a
+      // half-truth.
+      ...group(
+        t.settings.identity.title,
+        [
+          SettingsTile(
+            icon: CommyIcons.server,
+            title: t.settings.identity.send,
+            subtitle: t.settings.identity.sendHint,
+            trailing: CommySwitch(
+              value: settings.sendDeviceId,
+              semanticLabel: t.settings.identity.send,
+              onChanged: (value) => unawaited(
+                controller.setSendDeviceId(enabled: value),
+              ),
             ),
-            SettingsTile(
-              icon: CommyIcons.refresh,
-              title: t.settings.reset.app,
-              subtitle: t.settings.reset.appHint,
-              onTap: () => unawaited(_resetApp(context, controller)),
+          ),
+          SettingsTile(
+            icon: CommyIcons.refresh,
+            title: t.settings.identity.reset,
+            subtitle: t.settings.identity.resetHint,
+            onTap: () => unawaited(_resetDeviceId(context, controller)),
+          ),
+        ],
+      ),
+      ...group(
+        t.settings.connection.title,
+        [
+          SettingsTile(
+            icon: CommyIcons.power,
+            title: t.settings.connection.autoConnect,
+            subtitle: t.settings.connection.autoConnectHint,
+            trailing: CommySwitch(
+              value: settings.autoConnect,
+              semanticLabel: t.settings.connection.autoConnect,
+              onChanged: (value) => unawaited(
+                controller.setAutoConnect(enabled: value),
+              ),
             ),
-          ],
-        ),
+          ),
+          SettingsTile(
+            icon: CommyIcons.clock,
+            title: t.settings.connection.startOnBoot,
+            subtitle: t.settings.connection.startOnBootHint,
+            trailing: CommySwitch(
+              value: settings.startOnBoot,
+              semanticLabel: t.settings.connection.startOnBoot,
+              onChanged: (value) => unawaited(
+                controller.setStartOnBoot(enabled: value),
+              ),
+            ),
+          ),
+          // Not a switch. Blocking traffic when the tunnel dies is a promise
+          // this process cannot keep — a killed process blocks nothing — so
+          // the row names the mechanism that can keep it, says it belongs to
+          // the system, and opens it.
+          SettingsTile(
+            icon: CommyIcons.block,
+            title: t.settings.connection.killSwitch,
+            subtitle: t.settings.connection.killSwitchHint,
+            onTap: () => unawaited(_openVpnSettings(context, ref)),
+          ),
+          SettingsTile(
+            icon: CommyIcons.offline,
+            title: t.settings.connection.hideUnavailable,
+            subtitle: t.settings.connection.hideUnavailableHint,
+            trailing: CommySwitch(
+              value: settings.hideUnavailable,
+              semanticLabel: t.settings.connection.hideUnavailable,
+              onChanged: (value) => unawaited(
+                controller.setHideUnavailable(enabled: value),
+              ),
+            ),
+          ),
+          SettingsTile(
+            icon: CommyIcons.refresh,
+            title: t.settings.connection.failover,
+            subtitle: t.settings.connection.failoverHint,
+            trailing: CommySwitch(
+              value: settings.failover,
+              semanticLabel: t.settings.connection.failover,
+              onChanged: (value) => unawaited(
+                controller.setFailover(enabled: value),
+              ),
+            ),
+          ),
+          SettingsTile(
+            icon: CommyIcons.globe,
+            title: t.settings.connection.allowLan,
+            subtitle: settings.allowLan
+                ? t.settings.connection.lanActive(port: settings.mixedPort)
+                : t.settings.connection.allowLanHint,
+            trailing: CommySwitch(
+              value: settings.allowLan,
+              semanticLabel: t.settings.connection.allowLan,
+              onChanged: (value) => unawaited(
+                controller.setAllowLan(enabled: value),
+              ),
+            ),
+          ),
+        ],
+      ),
+      // How the servers in the list are timed. Three rows and a radio, as
+      // on the appearance screen: a choice of one, with the reason for each
+      // written under it, because the three answer different questions.
+      ...group(
+        t.settings.ping.title,
+        [
+          SettingsTile(
+            title: t.settings.silence.probeHost,
+            subtitle: _hostText(t, settings.latencyProbeUrl),
+            isMonospaceSubtitle: true,
+          ),
+          for (final method in PingMethod.values)
+            SettingsTile(
+              title: _pingLabel(t, method),
+              subtitle: _pingHint(t, method),
+              selected: settings.pingMethod == method,
+              trailing: CommyRadio<PingMethod>(
+                value: method,
+                groupValue: settings.pingMethod,
+                onChanged: (value) =>
+                    unawaited(controller.setPingMethod(value)),
+              ),
+              onTap: () => unawaited(controller.setPingMethod(method)),
+            ),
+        ],
+      ),
+      // Next to Reset on purpose: restoring replaces as much as a reset
+      // does, and saving is what makes either of them safe to try.
+      ...group(t.settings.backup.title, BackupSection.tilesFor(context, ref)),
+      // Last, and each behind a question: the two rows on this screen
+      // that undo more than they do.
+      ...group(
+        t.settings.reset.title,
+        [
+          SettingsTile(
+            icon: CommyIcons.routing,
+            title: t.settings.reset.network,
+            subtitle: t.settings.reset.networkHint,
+            onTap: () => unawaited(_resetNetwork(context, controller)),
+          ),
+          SettingsTile(
+            icon: CommyIcons.refresh,
+            title: t.settings.reset.app,
+            subtitle: t.settings.reset.appHint,
+            onTap: () => unawaited(_resetApp(context, controller)),
+          ),
+        ],
+      ),
+    ];
+    return ListView(
+      key: ValueKey(normalized),
+      padding: EdgeInsets.only(bottom: spacing.s10),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      children: [
+        if (sections.isEmpty)
+          EmptyState(
+            icon: CommyIcons.search,
+            title: t.settings.noMatches,
+            message: t.settings.searchHelp,
+            actionLabel: t.settings.clearSearch,
+            onAction: onClear,
+          )
+        else
+          ...sections,
         SizedBox(height: spacing.s6),
       ],
     );
@@ -309,46 +468,139 @@ class _Body extends ConsumerWidget {
 }
 
 /// The closed list of outgoing requests, with a switch on each.
-class _SilencePanel extends ConsumerWidget {
-  const _SilencePanel({required this.settings});
+List<SettingsTile> _networkRows(
+  BuildContext context,
+  WidgetRef ref,
+  AppSettings settings,
+) {
+  final t = Translations.of(context);
+  final routing = ref.watch(routingPolicyProvider).value;
+  final controller = ref.read(settingsControllerProvider.notifier);
+  // Ad blocking is a switch here and a file somewhere else: the core applies
+  // the list, and until it is on disk the switch changes nothing. The row
+  // says which of the two it is rather than reporting "on" and leaving the
+  // user to learn it from a banner two screens away.
+  // Exception E-4 exists only where a provider signs recovery manifests;
+  // with none of those it has no host to name and no row (ADR-0019).
+  final recovering = <SubscriptionRecovery>[
+    for (final subscription
+        in ref.watch(subscriptionsProvider).value ?? const <Subscription>[])
+      if (subscription.recovery case final SubscriptionRecovery recovery)
+        recovery,
+  ];
+  final onDisk = ref.watch(ruleSetsProvider).value ?? const <RuleSet>[];
+  final blockListMissing = (routing?.blockAds ?? false) &&
+      !onDisk.any((set) => set.tag == RouteSectionBuilder.adsRuleSetTag);
+  final tags = {
+    RouteSectionBuilder.adsRuleSetTag,
+    for (final set in onDisk) set.tag,
+    if (routing != null)
+      ...RouteSectionBuilder.requiredRuleSets(
+        routing: routing,
+        platform: ref.watch(configPlatformProvider),
+      ),
+  };
+  final enabled = recovering.where((source) => source.enabled);
+  final mirrors = _hosts(enabled.expand((source) => source.mirrors));
+  final points = _hosts(enabled.expand((source) => source.rendezvous));
 
-  final AppSettings settings;
+  return <SettingsTile>[
+    SettingsTile(
+      icon: CommyIcons.globe,
+      title: t.settings.silence.ipCheck,
+      // The host, before anything is sent to it: docs/09 asks that
+      // the user see where an exception's request goes before it
+      // goes, and this row said when but not where.
+      subtitle: '${_ipCheckHost(t, settings)}${NodeRow.separator}'
+          '${t.settings.silence.ipCheckHint}',
+      isMonospaceSubtitle: true,
+      trailing: CommySwitch(
+        value: settings.isIpCheckEnabled,
+        semanticLabel: t.settings.silence.ipCheck,
+        onChanged: (value) => unawaited(
+          controller.setIpCheck(enabled: value),
+        ),
+      ),
+    ),
+    if (settings.isIpCheckEnabled)
+      SettingsTile(
+        icon: CommyIcons.settings,
+        title: t.settings.silence.editIpCheck,
+        subtitle: t.settings.silence.endpointHint,
+        onTap: () => unawaited(
+          IpCheckSheet.show(context, settings.ipCheckUrl, controller),
+        ),
+      ),
+    SettingsTile(
+      icon: CommyIcons.routing,
+      title: t.settings.silence.ruleSets,
+      subtitle: settings.isRuleSetAutoUpdateEnabled
+          ? t.settings.silence.ruleSetsHintAuto(
+              interval: RuleSetsScreen.intervalPhrase(
+                t,
+                settings.ruleSetUpdateDays,
+              ),
+            )
+          : t.settings.silence.ruleSetsHint,
+      trailing: CommySwitch(
+        value: routing?.mode == RoutingMode.rules,
+        semanticLabel: t.settings.silence.ruleSets,
+        onChanged: (value) => unawaited(
+          controller.setRuleSetsEnabled(enabled: value),
+        ),
+      ),
+    ),
+    SettingsTile(
+      icon: CommyIcons.block,
+      title: t.settings.silence.blockLists,
+      subtitle: blockListMissing
+          ? t.settings.silence.blockListsMissing
+          : t.settings.silence.blockListsHint,
+      trailing: CommySwitch(
+        value: routing?.blockAds ?? false,
+        semanticLabel: t.settings.silence.blockLists,
+        onChanged: (value) => unawaited(
+          controller.setBlockAds(enabled: value),
+        ),
+      ),
+      onTap: blockListMissing ? () => context.go(AppRoutes.ruleSets) : null,
+    ),
+    SettingsTile(
+      icon: CommyIcons.document,
+      title: t.settings.silence.ruleSource,
+      subtitle: _ruleSources(t, settings, tags),
+      isMonospaceSubtitle: settings.isRuleSetSourceEnabled,
+      onTap: () => context.go(AppRoutes.ruleSets),
+    ),
+    if (mirrors.isNotEmpty)
+      SettingsTile(
+        icon: CommyIcons.server,
+        title: t.settings.silence.mirrors,
+        subtitle: '$mirrors${NodeRow.separator}'
+            '${t.settings.silence.mirrorsHint}',
+      ),
+    if (points.isNotEmpty || (recovering.isNotEmpty && mirrors.isEmpty))
+      SettingsTile(
+        icon: CommyIcons.lock,
+        title: t.settings.silence.recovery,
+        subtitle: points.isEmpty
+            ? t.settings.silence.recoveryOff
+            : '$points${NodeRow.separator}'
+                '${t.settings.silence.recoveryHint}',
+      ),
+  ];
+}
+
+class _SilencePanel extends StatelessWidget {
+  const _SilencePanel({required this.rows});
+
+  final List<SettingsTile> rows;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final t = Translations.of(context);
     final colors = context.colors;
     final spacing = context.spacing;
-    final routing = ref.watch(routingPolicyProvider).value;
-    final controller = ref.read(settingsControllerProvider.notifier);
-    // Ad blocking is a switch here and a file somewhere else: the core applies
-    // the list, and until it is on disk the switch changes nothing. The row
-    // says which of the two it is rather than reporting "on" and leaving the
-    // user to learn it from a banner two screens away.
-    // Exception E-4 exists only where a provider signs recovery manifests;
-    // with none of those it has no host to name and no row (ADR-0019).
-    final recovering = <SubscriptionRecovery>[
-      for (final subscription
-          in ref.watch(subscriptionsProvider).value ?? const <Subscription>[])
-        if (subscription.recovery case final SubscriptionRecovery recovery)
-          recovery,
-    ];
-    final onDisk = ref.watch(ruleSetsProvider).value ?? const <RuleSet>[];
-    final blockListMissing = (routing?.blockAds ?? false) &&
-        !onDisk.any((set) => set.tag == RouteSectionBuilder.adsRuleSetTag);
-    final tags = {
-      RouteSectionBuilder.adsRuleSetTag,
-      for (final set in onDisk) set.tag,
-      if (routing != null)
-        ...RouteSectionBuilder.requiredRuleSets(
-          routing: routing,
-          platform: ref.watch(configPlatformProvider),
-        ),
-    };
-    final enabled = recovering.where((source) => source.enabled);
-    final mirrors = _hosts(enabled.expand((source) => source.mirrors));
-    final points = _hosts(enabled.expand((source) => source.rendezvous));
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -400,95 +652,7 @@ class _SilencePanel extends ConsumerWidget {
           ),
         ),
         SizedBox(height: spacing.s3),
-        SettingsSection(
-          children: <Widget>[
-            SettingsTile(
-              icon: CommyIcons.globe,
-              title: t.settings.silence.ipCheck,
-              // The host, before anything is sent to it: docs/09 asks that
-              // the user see where an exception's request goes before it
-              // goes, and this row said when but not where.
-              subtitle: '${_ipCheckHost(t, settings)}${NodeRow.separator}'
-                  '${t.settings.silence.ipCheckHint}',
-              isMonospaceSubtitle: true,
-              trailing: CommySwitch(
-                value: settings.isIpCheckEnabled,
-                semanticLabel: t.settings.silence.ipCheck,
-                onChanged: (value) => unawaited(
-                  controller.setIpCheck(enabled: value),
-                ),
-              ),
-            ),
-            if (settings.isIpCheckEnabled)
-              SettingsTile(
-                icon: CommyIcons.settings,
-                title: t.settings.silence.editIpCheck,
-                subtitle: t.settings.silence.endpointHint,
-                onTap: () => unawaited(
-                  IpCheckSheet.show(context, settings.ipCheckUrl, controller),
-                ),
-              ),
-            SettingsTile(
-              icon: CommyIcons.routing,
-              title: t.settings.silence.ruleSets,
-              subtitle: settings.isRuleSetAutoUpdateEnabled
-                  ? t.settings.silence.ruleSetsHintAuto(
-                      interval: RuleSetsScreen.intervalPhrase(
-                        t,
-                        settings.ruleSetUpdateDays,
-                      ),
-                    )
-                  : t.settings.silence.ruleSetsHint,
-              trailing: CommySwitch(
-                value: routing?.mode == RoutingMode.rules,
-                semanticLabel: t.settings.silence.ruleSets,
-                onChanged: (value) => unawaited(
-                  controller.setRuleSetsEnabled(enabled: value),
-                ),
-              ),
-            ),
-            SettingsTile(
-              icon: CommyIcons.block,
-              title: t.settings.silence.blockLists,
-              subtitle: blockListMissing
-                  ? t.settings.silence.blockListsMissing
-                  : t.settings.silence.blockListsHint,
-              trailing: CommySwitch(
-                value: routing?.blockAds ?? false,
-                semanticLabel: t.settings.silence.blockLists,
-                onChanged: (value) => unawaited(
-                  controller.setBlockAds(enabled: value),
-                ),
-              ),
-              onTap: blockListMissing
-                  ? () => context.go(AppRoutes.ruleSets)
-                  : null,
-            ),
-            SettingsTile(
-              icon: CommyIcons.document,
-              title: t.settings.silence.ruleSource,
-              subtitle: _ruleSources(t, settings, tags),
-              isMonospaceSubtitle: settings.isRuleSetSourceEnabled,
-              onTap: () => context.go(AppRoutes.ruleSets),
-            ),
-            if (mirrors.isNotEmpty)
-              SettingsTile(
-                icon: CommyIcons.server,
-                title: t.settings.silence.mirrors,
-                subtitle: '$mirrors${NodeRow.separator}'
-                    '${t.settings.silence.mirrorsHint}',
-              ),
-            if (points.isNotEmpty || (recovering.isNotEmpty && mirrors.isEmpty))
-              SettingsTile(
-                icon: CommyIcons.lock,
-                title: t.settings.silence.recovery,
-                subtitle: points.isEmpty
-                    ? t.settings.silence.recoveryOff
-                    : '$points${NodeRow.separator}'
-                        '${t.settings.silence.recoveryHint}',
-              ),
-          ],
-        ),
+        SettingsSection(children: rows),
         Padding(
           padding: EdgeInsets.fromLTRB(
             spacing.s4,

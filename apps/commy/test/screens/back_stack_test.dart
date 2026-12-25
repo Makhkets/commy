@@ -81,6 +81,31 @@ void main() {
     expect(find.byType(HomeScreen), findsOneWidget);
   });
 
+  testWidgets('search reaches DNS directly and Back dismisses a query',
+      (tester) async {
+    await pumpApp(tester);
+    await go(tester, AppRoutes.settings);
+    await tester.tap(find.byIcon(CommyIcons.search));
+    await settle(tester);
+    await tester.enterText(find.byType(SearchField), 'dns');
+    await settle(tester);
+    expect(await systemBack(tester), isTrue);
+    expect(find.byType(SearchField), findsNothing);
+    expect(find.byType(SettingsScreen), findsOneWidget);
+    await tester.tap(find.byIcon(CommyIcons.search));
+    await settle(tester);
+    await tester.enterText(find.byType(SearchField), 'DNS');
+    await settle(tester);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(ListView),
+        matching: find.text(Translations().routing.dns),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(DnsScreen), findsOneWidget);
+  });
+
   testWidgets('Back walks DNS → routing → settings → home', (tester) async {
     await pumpApp(tester);
     await go(tester, AppRoutes.dns);

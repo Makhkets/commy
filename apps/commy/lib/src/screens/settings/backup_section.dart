@@ -29,35 +29,37 @@ class BackupSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = Translations.of(context);
-    final busy = ref.watch(backupControllerProvider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         SectionLabel(t.settings.backup.title),
-        SettingsSection(
-          children: <Widget>[
-            SettingsTile(
-              icon: CommyIcons.backup,
-              title: t.settings.backup.export,
-              subtitle: t.settings.backup.exportHint,
-              onTap: busy ? null : () => unawaited(_guarded(ref, _export)),
-            ),
-            SettingsTile(
-              icon: CommyIcons.restore,
-              title: t.settings.backup.restore,
-              subtitle: t.settings.backup.restoreHint,
-              onTap: busy ? null : () => unawaited(_guarded(ref, _restore)),
-            ),
-          ],
-        ),
+        SettingsSection(children: tilesFor(context, ref)),
       ],
     );
   }
 
-  /// One flow at a time: a second tap before the first flow's sheet is up
-  /// would start another beside it.
-  Future<void> _guarded(
+  /// The search results use the same guarded actions as the full section.
+  static List<SettingsTile> tilesFor(BuildContext context, WidgetRef ref) {
+    final t = Translations.of(context);
+    final busy = ref.watch(backupControllerProvider);
+    return <SettingsTile>[
+      SettingsTile(
+        icon: CommyIcons.backup,
+        title: t.settings.backup.export,
+        subtitle: t.settings.backup.exportHint,
+        onTap: busy ? null : () => unawaited(_guarded(ref, _export)),
+      ),
+      SettingsTile(
+        icon: CommyIcons.restore,
+        title: t.settings.backup.restore,
+        subtitle: t.settings.backup.restoreHint,
+        onTap: busy ? null : () => unawaited(_guarded(ref, _restore)),
+      ),
+    ];
+  }
+
+  static Future<void> _guarded(
     WidgetRef ref,
     Future<void> Function(BuildContext context, WidgetRef ref) flow,
   ) async {
@@ -73,7 +75,7 @@ class BackupSection extends ConsumerWidget {
   }
 
   /// Password, seal, save.
-  Future<void> _export(BuildContext context, WidgetRef ref) async {
+  static Future<void> _export(BuildContext context, WidgetRef ref) async {
     final t = Translations.of(context);
     final controller = ref.read(backupControllerProvider.notifier);
     ({Uint8List bytes, BackupSnapshot snapshot})? sealed;
@@ -128,7 +130,7 @@ class BackupSection extends ConsumerWidget {
   }
 
   /// Pick, check, password, question, replace.
-  Future<void> _restore(BuildContext context, WidgetRef ref) async {
+  static Future<void> _restore(BuildContext context, WidgetRef ref) async {
     final t = Translations.of(context);
     final controller = ref.read(backupControllerProvider.notifier);
     final Uint8List bytes;

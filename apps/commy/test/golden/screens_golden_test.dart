@@ -452,6 +452,20 @@ void main() {
   // is the one sentence standing between a user and a backup nobody can
   // open, so it is photographed, not just asserted.
   final t = Translations();
+  screenGolden(
+    'settings_search',
+    screen: const SettingsScreen(),
+    act: (tester) async {
+      await tester.tap(find.byIcon(CommyIcons.search));
+      await settle(tester);
+      await tester.enterText(
+        find.byType(SearchField),
+        t.settings.connection.title,
+      );
+      await settle(tester);
+      FocusManager.instance.primaryFocus?.unfocus();
+    },
+  );
   screenGolden('about', screen: const AboutScreen());
   screenGolden(
     'ip_check_service',

@@ -436,6 +436,11 @@
   },
 
   "settings": {
+    "find": "Search settings",
+    "closeSearch": "Close settings search",
+    "noMatches": "No settings found",
+    "searchHelp": "Check the name or try a single word.",
+    "clearSearch": "Clear search",
     "title": "Settings",
     "sections": "Sections",
     "routing": "Routing",
