@@ -28,7 +28,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The seam between the method channel and the tunnel service.
@@ -59,7 +58,7 @@ internal object TunnelController {
     /** How long `start` waits for the service to report back. */
     private const val START_TIMEOUT_MS = 30_000L
 
-    /** How long `stop` waits for the core to wind down before answering anyway. */
+    /** How long `stop` waits for the service to confirm shutdown. */
     private const val STOP_TIMEOUT_MS = 10_000L
 
     private val statusState = MutableStateFlow(StatusEvent.IDLE)
@@ -114,7 +113,6 @@ internal object TunnelController {
     private val lock = Any()
     private var pendingConfig: String? = null
     private var startGate: CompletableDeferred<Unit>? = null
-    private var stopGate: CompletableDeferred<Unit>? = null
 
     val isRunning: Boolean get() = service?.isCoreUp == true
 
@@ -209,16 +207,12 @@ internal object TunnelController {
             statusState.value = StatusEvent.IDLE
             return
         }
-        val gate = CompletableDeferred<Unit>()
-        synchronized(lock) { stopGate = gate }
-        statusState.value = StatusEvent.STOPPING
-        running.requestStop()
-        withTimeoutOrNull(STOP_TIMEOUT_MS) { gate.await() }
-        synchronized(lock) { stopGate = null }
-        // Reported idle even on timeout. A core that will not wind down is a
-        // bug worth a log line, but leaving the UI stuck on "disconnecting"
-        // with no way out is worse than being optimistic here.
-        statusState.value = StatusEvent.IDLE
+        stopAndAwaitIdle(
+            statusState,
+            STOP_TIMEOUT_MS,
+            isCoreUp = { running.isCoreUp },
+            requestStop = running::requestStop,
+        )
     }
 
     suspend fun reload(config: String) {
@@ -330,10 +324,9 @@ internal object TunnelController {
     fun detach(instance: CommyVpnService) {
         if (service === instance) {
             service = null
-        }
-        synchronized(lock) {
-            stopGate?.complete(Unit)
-            stopGate = null
+            // onDestroy releases the slot before detaching. A stale service
+            // must never acknowledge a stop on behalf of its replacement.
+            statusState.compareAndSet(StatusEvent.STOPPING, StatusEvent.IDLE)
         }
     }
 
@@ -383,12 +376,8 @@ internal object TunnelController {
         }
     }
 
-    fun onStopped() {
-        statusState.value = StatusEvent.IDLE
-        synchronized(lock) {
-            stopGate?.complete(Unit)
-            stopGate = null
-        }
+    fun onStopped(instance: CommyVpnService) {
+        if (service === instance) statusState.value = StatusEvent.IDLE
     }
 
     /**
@@ -405,8 +394,6 @@ internal object TunnelController {
         synchronized(lock) {
             startGate?.completeExceptionally(WireException(code, reason))
             startGate = null
-            stopGate?.complete(Unit)
-            stopGate = null
         }
     }
 

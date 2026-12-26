@@ -531,9 +531,12 @@ class CommyVpnService : VpnService(), CommandServerHandler {
         alert: Boolean = false,
     ) {
         stopping = true
-        val held = transition { slot.tearDown(mayBlock, assumeLockdown) }
-        if (report) {
-            TunnelController.onStopped()
+        val held = transition {
+            val blocked = slot.tearDown(mayBlock, assumeLockdown)
+            // Confirm before the next start can acquire the slot and
+            // publish its own connected event.
+            if (report) TunnelController.onStopped(this)
+            blocked
         }
         withContext(Dispatchers.Main) {
             if (alert) {
