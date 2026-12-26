@@ -295,6 +295,7 @@
     "autoRefreshed": "Subscription “$name” refreshed: $nodes",
     "autoRefreshFailed": "Subscription “$name” was not refreshed",
     "recovery": {
+      "answerFailed": "Could not save your choice. Check the address on the subscription card.",
       "title": "Address recovery",
       "status": "Provider key pinned, mirrors: $mirrors",
       "statusPoint": "Provider key pinned, mirrors: $mirrors, checked at: $host",

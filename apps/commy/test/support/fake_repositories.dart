@@ -234,6 +234,20 @@ class FakeSubscriptionRepository implements SubscriptionRepository {
   }
 
   @override
+  Future<Result<Subscription?, CommyFailure>> updateExisting(
+    String id,
+    Subscription? Function(Subscription current) change,
+  ) async {
+    final current = _items.where((item) => item.id == id).firstOrNull;
+    final next = current == null ? null : change(current);
+    if (current != null && next != null && next != current) {
+      _items[_items.indexOf(current)] = next;
+      _changes.add(items);
+    }
+    return Ok<Subscription?, CommyFailure>(next);
+  }
+
+  @override
   Future<Result<void, CommyFailure>> upsert(Subscription subscription) async {
     _items
       ..removeWhere((existing) => existing.id == subscription.id)

@@ -84,6 +84,35 @@ void main() {
     );
   });
 
+  testWidgets('a superseded offer cannot authorize a new address',
+      (tester) async {
+    final harness = await pumpHome(tester, asked());
+    final button = tester.widget<CommyButton>(
+      find.widgetWithText(CommyButton, t.subscription.recovery.accept),
+    );
+    final card = harness.subscriptionRepository.items.single;
+    final replacement = card.copyWith(
+      recovery: asked().copyWith(
+        pending: PendingDomainChange(
+          manifest: RecoveryManifest(
+            id: manifest.id,
+            seq: manifest.seq + 2,
+            issuedAt: manifest.issuedAt,
+            origin: Uri.parse('https://different.example'),
+            key: manifest.key,
+          ),
+          source: RecoverySource.rendezvous,
+        ),
+      ),
+    );
+    await harness.subscriptionRepository.upsert(replacement);
+    button.onPressed!();
+    await settle(tester);
+    expect(harness.subscriptionRepository.items.single, replacement);
+    expect(harness.subscriptionFetcher.requests, isEmpty);
+    expect(find.text(t.subscription.recovery.answerFailed), findsOneWidget);
+  });
+
   testWidgets('accepting moves the card and fetches it from the new address',
       (tester) async {
     final harness = await pumpHome(tester, asked());

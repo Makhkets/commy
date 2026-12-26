@@ -289,8 +289,15 @@ class SubscriptionSection extends ConsumerWidget {
   }) async {
     final answered = await ref
         .read(subscriptionControllerProvider.notifier)
-        .resolveDomainChange(subscription.id, accept: accept);
-    if (!context.mounted || answered == null) {
+        .resolveDomainChange(subscription, accept: accept);
+    if (!context.mounted) return;
+    if (answered == null) {
+      ToastMessenger.show(
+        context,
+        message: t.subscription.recovery.answerFailed,
+        tone: CommyTone.error,
+        icon: CommyIcons.warning,
+      );
       return;
     }
     ToastMessenger.show(

@@ -27,6 +27,7 @@ class ResolveDomainChangeUseCase {
   Future<Result<Subscription, CommyFailure>> call({
     required String subscriptionId,
     required bool accept,
+    Subscription? reviewed,
   }) async {
     try {
       final found = await subscriptions.findById(subscriptionId);
@@ -41,6 +42,16 @@ class ResolveDomainChangeUseCase {
         );
       }
       final state = subscription.recovery;
+      // The card can redraw between a pointer-down and the handler. An
+      // answer about one offer cannot authorize a different destination.
+      if (reviewed != null &&
+          (reviewed.id != subscriptionId ||
+              reviewed.url != subscription.url ||
+              reviewed.recovery?.pending != state?.pending)) {
+        return const Err<Subscription, CommyFailure>(
+          SubscriptionMalformedFailure('Subscription offer changed'),
+        );
+      }
       if (state == null || state.pending == null) {
         return Ok<Subscription, CommyFailure>(subscription);
       }
@@ -51,19 +62,29 @@ class ResolveDomainChangeUseCase {
           StorageFailure('The subscription address could not be read'),
         );
       }
-      final Subscription answered;
-      if (accept) {
-        final moved = RecoveryPolicy.accept(state, subscription.url)!;
-        answered = subscription.copyWith(url: moved.url, recovery: moved.state);
-      } else {
-        answered = subscription.copyWith(
-          recovery: RecoveryPolicy.decline(state),
-        );
-      }
-      final stored = await subscriptions.upsert(answered);
+      final stored = await subscriptions.updateExisting(subscriptionId, (row) {
+        // Only answer the offer that was actually reviewed.
+        final current = row.recovery;
+        if (row.url != subscription.url ||
+            current == null ||
+            current.pending != state.pending) {
+          return null;
+        }
+        if (accept) {
+          final moved = RecoveryPolicy.accept(current, row.url)!;
+          return row.copyWith(url: moved.url, recovery: moved.state);
+        }
+        return row.copyWith(recovery: RecoveryPolicy.decline(current));
+      });
       final storeFailure = stored.failureOrNull;
       if (storeFailure != null) {
         return Err<Subscription, CommyFailure>(storeFailure);
+      }
+      final answered = stored.valueOrNull;
+      if (answered == null) {
+        return const Err<Subscription, CommyFailure>(
+          SubscriptionMalformedFailure('Subscription offer changed'),
+        );
       }
       return Ok<Subscription, CommyFailure>(answered);
     } on Object catch (error, stackTrace) {

@@ -8,6 +8,7 @@ import 'package:commy_domain/src/entities/recovery_manifest.dart';
 import 'package:commy_domain/src/entities/subscription.dart';
 import 'package:commy_domain/src/entities/subscription_identity.dart';
 import 'package:commy_domain/src/entities/subscription_payload.dart';
+import 'package:commy_domain/src/entities/subscription_recovery.dart';
 import 'package:commy_domain/src/entities/subscription_sync_result.dart';
 import 'package:commy_domain/src/ports/id_generator.dart';
 import 'package:commy_domain/src/ports/link_parser.dart';
@@ -132,31 +133,9 @@ class AddSubscriptionUseCase {
       }
       final outcome = parsed.valueOrNull ?? ParseOutcome.empty;
 
-      // The card being re-added is asked for again after the fetch, for the
-      // reason the refresh asks: the sheet can be dismissed mid-download, and
-      // in those seconds the card may be deleted, collapsed or moved. The
-      // upsert below writes every column and creates as happily as it
-      // updates, so building on the copy read before the fetch would put a
-      // deleted card back and undo the rest.
-      Subscription? fresh;
-      if (existing != null) {
-        final reread = await subscriptions.findById(existing.id);
-        final rereadFailure = reread.failureOrNull;
-        if (rereadFailure != null) {
-          return Err<SubscriptionSyncResult, CommyFailure>(rereadFailure);
-        }
-        fresh = reread.valueOrNull;
-        if (fresh == null) {
-          return const Err<SubscriptionSyncResult, CommyFailure>(
-            SubscriptionMalformedFailure('No such subscription'),
-          );
-        }
-      }
-
-      // The address the user just gave is the subscription's own: a manifest
-      // in its answer may pin a key. Re-adding a card keeps what it had
-      // learnt and weighs the manifest against it, like a refresh does.
-      var recoveryState = fresh?.recovery;
+      // Verify the panel response outside the transaction. The target row
+      // and its address are checked again at the actual point of writing.
+      var recoveryState = existing?.recovery;
       final engine = recovery;
       if (engine != null) {
         final taken = await engine.take(
@@ -168,37 +147,52 @@ class AddSubscriptionUseCase {
         recoveryState = taken?.state ?? recoveryState;
       }
 
-      final id = fresh?.id ?? ids.newId();
-      final draft = fresh == null
-          ? Subscription(
-              id: id,
-              name: _pickName(name, payload, url, hint: nameHint),
-              url: url,
-              autoUpdate: autoUpdate,
-              lastUpdatedAt: DateTime.now(),
-              recovery: recoveryState,
-            )
-          : fresh.copyWith(
-              // The URL is rewritten to the one just typed. It matched, so it
-              // is the same account either way; keeping the stored spelling
-              // would leave the card pointing at whichever of the two forms
-              // happened to be saved first.
-              url: url,
-              name: _renamed(name) ?? fresh.name,
-              autoUpdate: autoUpdate,
-              lastUpdatedAt: DateTime.now(),
-              recovery: recoveryState,
-            );
-      final subscription = _withInterval(
-        payload.applyTo(draft),
-        chosen: intervalHours,
-        declaredByPanel: payload.updateIntervalHours,
-      );
+      final id = existing?.id ?? ids.newId();
+      Subscription withHeaders(Subscription draft) => _withInterval(
+            payload.applyTo(draft),
+            chosen: intervalHours,
+            declaredByPanel: payload.updateIntervalHours,
+          );
 
-      final stored = await subscriptions.upsert(subscription);
-      final storeFailure = stored.failureOrNull;
-      if (storeFailure != null) {
-        return Err<SubscriptionSyncResult, CommyFailure>(storeFailure);
+      final Subscription subscription;
+      if (existing == null) {
+        subscription = withHeaders(
+          Subscription(
+            id: id,
+            name: _pickName(name, payload, url, hint: nameHint),
+            url: url,
+            autoUpdate: autoUpdate,
+            lastUpdatedAt: DateTime.now(),
+            recovery: recoveryState,
+          ),
+        );
+        final saved = await subscriptions.upsert(subscription);
+        if (saved.failureOrNull case final failure?) return Err(failure);
+      } else {
+        final saved = await subscriptions.updateExisting(id, (current) {
+          if (current.url != existing.url) return null;
+          return withHeaders(
+            current.copyWith(
+              url: url,
+              name: _renamed(name) ?? current.name,
+              autoUpdate: autoUpdate,
+              lastUpdatedAt: DateTime.now(),
+              recovery: SubscriptionRecovery.afterFetch(
+                before: existing.recovery,
+                learnt: recoveryState,
+                current: current.recovery,
+              ),
+            ),
+          );
+        });
+        if (saved.failureOrNull case final failure?) return Err(failure);
+        final updated = saved.valueOrNull;
+        if (updated == null) {
+          return const Err<SubscriptionSyncResult, CommyFailure>(
+            SubscriptionMalformedFailure('No such subscription'),
+          );
+        }
+        subscription = updated;
       }
 
       final owned = <ProxyNode>[

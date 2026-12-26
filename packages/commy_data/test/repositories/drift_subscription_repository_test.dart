@@ -19,6 +19,102 @@ void main() {
   });
 
   group('DriftSubscriptionRepository', () {
+    test('concurrent menu and panel edits keep every change', () async {
+      final card = Fixtures.subscription();
+      await repository.upsert(card);
+      // Deliberately use different repository instances over the same file.
+      final results = await Future.wait([
+        stack.subscriptions.updateExisting(
+          card.id,
+          (row) => row.copyWith(
+            announcement: 'New quota',
+            userInfo: const SubscriptionUserInfo(total: 100, download: 40),
+          ),
+        ),
+        repository.updateExisting(card.id, (row) => row.copyWith(name: 'Work')),
+        repository.updateExisting(
+          card.id,
+          (row) => row.copyWith(autoUpdate: false),
+        ),
+        for (var i = 0; i < 10; ++i)
+          stack.subscriptions.updateExisting(
+            card.id,
+            (row) => row.copyWith(
+              updateIntervalHours: row.updateIntervalHours! + 1,
+            ),
+          ),
+      ]);
+      expect(results.every((result) => result.isOk), isTrue);
+      final stored = (await repository.findById(card.id)).valueOrNull!;
+      expect(stored.name, 'Work');
+      expect(stored.announcement, 'New quota');
+      expect(stored.userInfo?.download, 40);
+      expect(stored.updateIntervalHours, card.updateIntervalHours! + 10);
+      expect(stored.autoUpdate, isFalse);
+      expect(stored.url, card.url);
+    });
+
+    test('a stale edit never writes a different row or restores a deletion',
+        () async {
+      final card = Fixtures.subscription();
+      await repository.upsert(card);
+      final stale = await repository.updateExisting(card.id, (row) => null);
+      expect(stale.isOk, isTrue);
+      expect(stale.valueOrNull, isNull);
+      final invalid = await repository.updateExisting(
+        card.id,
+        (row) => row.copyWith(id: 'another'),
+      );
+      expect(invalid.isErr, isTrue);
+      expect((await repository.getAll()).valueOrNull, hasLength(1));
+      await repository.deleteById(card.id);
+      var called = false;
+      final deleted = await repository.updateExisting(card.id, (row) {
+        called = true;
+        return row.copyWith(name: 'Stale');
+      });
+      expect(called, isFalse);
+      expect(deleted.isOk, isTrue);
+      expect(deleted.valueOrNull, isNull);
+      expect((await repository.getAll()).valueOrNull, isEmpty);
+    });
+
+    test('menu edits avoid writing unchanged credentials and profile links',
+        () async {
+      final card = Fixtures.subscription().copyWith(
+        profileWebPageUrl: Uri.parse('https://panel.example/private/profile'),
+      );
+      await repository.upsert(card);
+      final readOnly = InMemorySecureStore(
+        initial: stack.store.snapshot,
+        failOnWrite: true,
+      );
+      final cards = DriftSubscriptionRepository(
+        database: stack.database,
+        secrets: SecretVault(store: readOnly),
+      );
+      final saved = await cards.updateExisting(
+        card.id,
+        (row) => row.copyWith(name: 'Work', isCollapsed: true),
+      );
+      expect(saved.isOk, isTrue);
+      expect(saved.valueOrNull?.url, card.url);
+      expect(saved.valueOrNull?.profileWebPageUrl, card.profileWebPageUrl);
+      expect(saved.valueOrNull?.isCollapsed, isTrue);
+      final rejected = await cards.updateExisting(
+        card.id,
+        (row) => row.copyWith(
+          name: 'Stale',
+          url: Uri.parse('https://new.example/private'),
+        ),
+      );
+      expect(rejected.failureOrNull, isA<StorageFailure>());
+      expect(readOnly.snapshot, stack.store.snapshot);
+      final stored = (await repository.findById(card.id)).valueOrNull!;
+      expect(stored.name, 'Work');
+      expect(stored.url, card.url);
+    });
+
     test('a saved subscription comes back with its URL', () async {
       final subscription = Fixtures.subscription();
       await repository.upsert(subscription);

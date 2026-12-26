@@ -129,7 +129,7 @@ class SubscriptionController extends Notifier<SubscriptionActionState> {
     return true;
   }
 
-  /// Answers the change of address the provider of [id] signed
+  /// Answers the signed change of address displayed on [reviewed]
   /// (docs/adr/0019-subscription-domain-recovery.md), and on "yes" fetches
   /// the subscription from its new address at once — the user just agreed to
   /// it because the old one stopped working.
@@ -137,12 +137,13 @@ class SubscriptionController extends Notifier<SubscriptionActionState> {
   /// Returns the subscription as stored after the answer, or `null` when it
   /// could not be written.
   Future<Subscription?> resolveDomainChange(
-    String id, {
+    Subscription reviewed, {
     required bool accept,
   }) async {
     final result = await ref.read(resolveDomainChangeUseCaseProvider)(
-      subscriptionId: id,
+      subscriptionId: reviewed.id,
       accept: accept,
+      reviewed: reviewed,
     );
     final failure = result.failureOrNull;
     if (failure != null) {
@@ -158,7 +159,7 @@ class SubscriptionController extends Notifier<SubscriptionActionState> {
           tag: logTag,
         );
     if (accept) {
-      await refresh(id);
+      await refresh(reviewed.id);
     }
     return result.valueOrNull;
   }
@@ -329,28 +330,16 @@ class SubscriptionController extends Notifier<SubscriptionActionState> {
   /// Clears the last outcome once it has been shown.
   void clear() => _settle(null);
 
-  /// Writes [change] over the subscription as it is stored now.
-  ///
-  /// Not over the copy the card or its menu was built from: a menu opened
-  /// before a refresh landed holds the old quota, title and announcement,
-  /// and writing that copy back with a new name undid the refresh. The
-  /// refresh itself reads the fresh row before it writes, for the same
-  /// reason the other way round. A subscription deleted in the meantime is
-  /// left deleted.
+  /// Apply a menu edit to the latest card in a single transaction. A refresh
+  /// can finish while the menu is open or while another edit is waiting.
   Future<void> _edit(
     String id,
     Subscription Function(Subscription current) change,
   ) {
     return _run(() async {
       final repository = ref.read(subscriptionRepositoryProvider);
-      switch (await repository.findById(id)) {
-        case Ok(value: final Subscription current):
-          return repository.upsert(change(current));
-        case Ok():
-          return const Ok<void, CommyFailure>(null);
-        case Err(:final failure):
-          return Err<void, CommyFailure>(failure);
-      }
+      final result = await repository.updateExisting(id, change);
+      return result.map<void>((_) {});
     });
   }
 

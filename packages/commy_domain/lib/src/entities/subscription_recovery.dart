@@ -151,6 +151,21 @@ class SubscriptionRecovery {
   bool get canReachOut =>
       enabled && (mirrors.isNotEmpty || rendezvous.isNotEmpty);
 
+  /// Incorporates a fetch without undoing a later decision on the card.
+  /// If the only edit was the switch, keep its value. A changed pin,
+  /// accepted or declined release, or pending move always takes precedence
+  /// over an answer computed from the older state.
+  static SubscriptionRecovery? afterFetch({
+    required SubscriptionRecovery? before,
+    required SubscriptionRecovery? learnt,
+    required SubscriptionRecovery? current,
+  }) {
+    if (before == current) return learnt ?? current;
+    if (before == null || current == null) return current;
+    if (current.copyWith(enabled: before.enabled) != before) return current;
+    return learnt?.copyWith(enabled: current.enabled) ?? current;
+  }
+
   /// Returns a copy with the given fields replaced.
   ///
   /// Passing `null` explicitly to a nullable field clears it.

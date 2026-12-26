@@ -80,18 +80,22 @@ class ChangeSubscriptionUrlUseCase {
           return Ok((change: change, subscription: other));
         }
       }
+      final expected = current.url;
       final sameOrigin =
-          SignedManifest.originOf(current.url) == SignedManifest.originOf(url);
-      final moved = current.copyWith(
-        url: url,
-        recovery: sameOrigin
-            ? current.recovery
-            : _recoveryAfter(current.recovery, url),
-      );
-      final stored = await subscriptions.upsert(moved);
+          SignedManifest.originOf(expected) == SignedManifest.originOf(url);
+      final stored = await subscriptions.updateExisting(subscriptionId, (row) {
+        if (row.url != expected) return null;
+        return row.copyWith(
+          url: url,
+          recovery:
+              sameOrigin ? row.recovery : _recoveryAfter(row.recovery, url),
+        );
+      });
       final storeFailure = stored.failureOrNull;
-      if (storeFailure != null) {
-        return Err(storeFailure);
+      if (storeFailure != null) return Err(storeFailure);
+      final moved = stored.valueOrNull;
+      if (moved == null) {
+        return const Err(SubscriptionMalformedFailure('No such subscription'));
       }
       const change = SubscriptionUrlChange.changed;
       return Ok((change: change, subscription: moved));

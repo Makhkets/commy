@@ -144,50 +144,46 @@ class UpdateSubscriptionUseCase {
         // Nothing to store but what recovery learnt — a pending move, a
         // visit stamped so a dead meeting point is not asked every minute.
         if (state != before) {
-          await _keepRecovery(subscriptionId, existing.url, state);
+          await _keepRecovery(existing, state);
         }
         return Err<SubscriptionSyncResult, CommyFailure>(primary.failure!);
       }
       final payload = answer.payload;
       final outcome = answer.outcome;
 
-      // Asked again after the fetch, which can take seconds: the subscription
-      // may have been deleted, or the whole library replaced from a backup,
-      // while the panel was answering. Writing now would bring back what the
-      // user just removed — the upsert below creates as happily as it updates.
-      final current =
-          (await subscriptions.findById(subscriptionId)).valueOrNull;
-      if (current == null || current.url != existing.url) {
-        return const Err<SubscriptionSyncResult, CommyFailure>(
-          SubscriptionMalformedFailure('No such subscription'),
-        );
-      }
-
-      // Built on the row as it is now, not as it was before the fetch. The
-      // card's menu stays open while the spinner turns, and the upsert writes
-      // every column: a rename, a collapse or auto-update switched off during
-      // those seconds would otherwise be quietly put back — and the last one
-      // means the app goes on polling a panel the user told it to leave be.
-      // The panel owns only what `applyTo` changes; the rest is the user's.
-      final applied = payload.applyTo(
-        current.copyWith(
-          lastUpdatedAt: DateTime.now(),
-          recovery: _merged(state, current.recovery),
-        ),
+      // Resolve the current row and write it atomically, after all network
+      // I/O. A menu edit and an in-flight response must not undo each other.
+      final stored = await subscriptions.updateExisting(
+        subscriptionId,
+        (current) {
+          if (current.url != existing.url) return null;
+          final applied = payload.applyTo(
+            current.copyWith(
+              lastUpdatedAt: DateTime.now(),
+              recovery: SubscriptionRecovery.afterFetch(
+                before: before,
+                learnt: state,
+                current: current.recovery,
+              ),
+            ),
+          );
+          // Once set on the card, the interval belongs to its owner
+          // (ADR-0008), even if the panel sends another value every time.
+          final kept = current.updateIntervalHours;
+          return kept == null
+              ? applied
+              : applied.copyWith(updateIntervalHours: kept);
+        },
       );
-      // Except the interval, once there is one. The panel's suggestion is
-      // taken when the subscription is added (ADR-0008); after that the
-      // figure is whatever the menu says, and a panel sending
-      // `profile-update-interval` with every answer — Remnawave and Marzban
-      // do — put its own back on the first refresh after the user picked
-      // another.
-      final kept = current.updateIntervalHours;
-      final refreshed =
-          kept == null ? applied : applied.copyWith(updateIntervalHours: kept);
-      final stored = await subscriptions.upsert(refreshed);
       final storeFailure = stored.failureOrNull;
       if (storeFailure != null) {
         return Err<SubscriptionSyncResult, CommyFailure>(storeFailure);
+      }
+      final refreshed = stored.valueOrNull;
+      if (refreshed == null) {
+        return const Err<SubscriptionSyncResult, CommyFailure>(
+          SubscriptionMalformedFailure('No such subscription'),
+        );
       }
 
       final owned = <ProxyNode>[
@@ -268,32 +264,21 @@ class UpdateSubscriptionUseCase {
     return _Attempt((payload: payload, outcome: outcome));
   }
 
-  /// [learnt], keeping the switch the user may have flipped while the
-  /// download ran: the menu stays usable under the spinner.
-  static SubscriptionRecovery? _merged(
-    SubscriptionRecovery? learnt,
-    SubscriptionRecovery? stored,
-  ) {
-    if (learnt == null || stored == null) {
-      return learnt ?? stored;
-    }
-    return learnt.copyWith(enabled: stored.enabled);
-  }
-
-  /// Stores [state] on a refresh that brought no servers, on the row as it
-  /// is now.
+  /// A failed fetch may still have learned about an address change.
   Future<void> _keepRecovery(
-    String subscriptionId,
-    Uri fetchedUrl,
+    Subscription existing,
     SubscriptionRecovery? state,
   ) async {
-    final current = (await subscriptions.findById(subscriptionId)).valueOrNull;
-    if (current == null || current.url != fetchedUrl) {
-      return;
-    }
-    await subscriptions.upsert(
-      current.copyWith(recovery: _merged(state, current.recovery)),
-    );
+    await subscriptions.updateExisting(existing.id, (current) {
+      if (current.url != existing.url) return null;
+      return current.copyWith(
+        recovery: SubscriptionRecovery.afterFetch(
+          before: existing.recovery,
+          learnt: state,
+          current: current.recovery,
+        ),
+      );
+    });
   }
 }
 

@@ -147,6 +147,19 @@ class FakeSubscriptionRepository implements SubscriptionRepository {
       Ok<Subscription?, CommyFailure>(_rows[id]);
 
   @override
+  Future<Result<Subscription?, CommyFailure>> updateExisting(
+    String id,
+    Subscription? Function(Subscription current) change,
+  ) async {
+    final current = _rows[id];
+    final next = current == null ? null : change(current);
+    if (current != null && next != null && next != current) {
+      _rows[id] = next;
+    }
+    return Ok<Subscription?, CommyFailure>(next);
+  }
+
+  @override
   Future<Result<void, CommyFailure>> upsert(Subscription subscription) async {
     _rows[subscription.id] = subscription;
     return const Ok<void, CommyFailure>(null);

@@ -38,67 +38,103 @@ class DriftSubscriptionRepository implements SubscriptionRepository {
   }
 
   @override
-  Future<Result<Subscription?, CommyFailure>> findById(String id) {
+  Future<Result<Subscription?, CommyFailure>> findById(String id) =>
+      StorageGuard.run(() async {
+        await _legacyPagesMoved;
+        return _find(id);
+      });
+
+  Future<Subscription?> _find(String id) async {
+    final row = await (_db.select(_db.subscriptionRows)
+          ..where((table) => table.id.equals(id)))
+        .getSingleOrNull();
+    if (row == null) return null;
+    final secrets = (await _secrets.readAllSubscriptionSecrets()).valueOrNull;
+    return SubscriptionMapper.toDomain(
+      row,
+      url: secrets?.urls[id],
+      page: secrets?.pages[id],
+    );
+  }
+
+  @override
+  Future<Result<Subscription?, CommyFailure>> updateExisting(
+    String id,
+    Subscription? Function(Subscription current) change,
+  ) {
     return StorageGuard.run(() async {
-      final row = await (_db.select(_db.subscriptionRows)
-            ..where((table) => table.id.equals(id)))
-          .getSingleOrNull();
-      if (row == null) {
-        return null;
-      }
+      // The one-time migration also uses the database. Start and finish it
+      // before taking the write lock, even when two callers arrive together.
       await _legacyPagesMoved;
-      final secrets = (await _secrets.readAllSubscriptionSecrets()).valueOrNull;
-      return SubscriptionMapper.toDomain(
-        row,
-        url: secrets?.urls[id],
-        page: secrets?.pages[id],
-      );
+      return _db.transaction(() async {
+        final current = await _find(id);
+        if (current == null) return null;
+        final next = change(current);
+        if (next == null || next == current) return next;
+        if (next.id != id) {
+          throw StateError('A subscription edit cannot change its id');
+        }
+        await _write(next, previous: current);
+        return next;
+      });
     });
   }
 
   @override
-  Future<Result<void, CommyFailure>> upsert(Subscription subscription) {
-    return StorageGuard.runVoid(() async {
-      // A placeholder URL means this object was built while the keystore
-      // could not be read (ADR-0008): the row came back with its redacted
-      // form in place of the secret. The card's menu writes such an object
-      // back whole on a rename or a flipped switch, and sending its URL on
-      // would overwrite the real, token-bearing one for good — every refresh
-      // after that asks the panel for `/redacted`. The page beside it came
-      // from the same failed read, and its null would erase the stored one.
-      // So only the row is written; the keystore keeps what it has.
-      if (!SubscriptionIdentity.isUnknown(subscription.url)) {
-        // URL first. A row whose secret never landed is a subscription that
-        // cannot be refreshed and gives no hint why.
-        _rethrowFailure(
-          await _secrets.writeSubscriptionUrl(
-            subscription.id,
-            subscription.url,
-          ),
-        );
-        _rethrowFailure(
-          await _secrets.writeSubscriptionPage(
-            subscription.id,
-            subscription.profileWebPageUrl,
-          ),
-        );
-      }
-      await _db
-          .into(_db.subscriptionRows)
-          .insertOnConflictUpdate(SubscriptionMapper.toCompanion(subscription));
-    });
+  Future<Result<void, CommyFailure>> upsert(Subscription subscription) =>
+      StorageGuard.runVoid(() => _db.transaction(() => _write(subscription)));
+
+  Future<void> _write(
+    Subscription subscription, {
+    Subscription? previous,
+  }) async {
+    // A redacted placeholder comes from a missing or unreadable keystore.
+    // Local edits can still succeed without ever replacing the real URL,
+    // the profile page, or the legacy page awaiting migration.
+    final known = !SubscriptionIdentity.isUnknown(subscription.url);
+    final pageChanged = previous == null ||
+        previous.profileWebPageUrl != subscription.profileWebPageUrl;
+    if (known && subscription.url != previous?.url) {
+      _rethrowFailure(
+        await _secrets.writeSubscriptionUrl(
+          subscription.id,
+          subscription.url,
+        ),
+      );
+    }
+    if (known && pageChanged) {
+      _rethrowFailure(
+        await _secrets.writeSubscriptionPage(
+          subscription.id,
+          subscription.profileWebPageUrl,
+        ),
+      );
+    }
+    var row = SubscriptionMapper.toCompanion(subscription);
+    if (!known || !pageChanged) {
+      row = row.copyWith(profileWebPageUrl: const Value.absent());
+    }
+    if (previous == null) {
+      await _db.into(_db.subscriptionRows).insertOnConflictUpdate(row);
+    } else {
+      await (_db.update(_db.subscriptionRows)
+            ..where((table) => table.id.equals(subscription.id)))
+          .write(row);
+    }
   }
 
   @override
   Future<Result<void, CommyFailure>> deleteById(String id) {
-    return StorageGuard.runVoid(() async {
-      final nodeIds = await _nodeIdsOf(id);
-      _rethrowFailure(await _secrets.deleteNodeParamsAll(nodeIds));
-      _rethrowFailure(await _secrets.deleteSubscriptionUrl(id));
-      await (_db.delete(_db.subscriptionRows)
-            ..where((table) => table.id.equals(id)))
-          .go();
-    });
+    return StorageGuard.runVoid(
+      () => _db.transaction(() async {
+        final nodeIds = await _nodeIdsOf(id);
+        _rethrowFailure(await _secrets.deleteNodeParamsAll(nodeIds));
+        _rethrowFailure(await _secrets.deleteSubscriptionUrl(id));
+        await (_db.delete(_db.subscriptionRows)
+              ..where((table) => table.id.equals(id)))
+            .go();
+      }),
+    );
   }
 
   @override

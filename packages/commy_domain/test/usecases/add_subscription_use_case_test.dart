@@ -325,6 +325,27 @@ void main() {
         expect(subscriptions.stored.single.updateIntervalHours, 12);
       });
 
+      test('re-adding cannot replace a URL changed during the fetch', () async {
+        final before = Subscription(id: 'sub-old', name: 'Work', url: _url);
+        final moved = before.copyWith(url: Uri.parse('https://new.example/s'));
+        final subscriptions = FakeSubscriptionRepository()..seed(before);
+        final nodes = RecordingNodeRepository();
+        final useCase = AddSubscriptionUseCase(
+          fetcher: MeanwhileFetcher(() => subscriptions.upsert(moved)),
+          parser: StubLinkParser(
+            ParseOutcome(nodes: [buildNode(id: 'old', name: 'Old')]),
+          ),
+          subscriptions: subscriptions,
+          nodes: nodes,
+          ids: FixedIdGenerator('sub-new'),
+        );
+
+        final result = await useCase(url: _url);
+        expect(result.failureOrNull, isA<SubscriptionMalformedFailure>());
+        expect(subscriptions.stored.single, moved);
+        expect(nodes.stored, isEmpty);
+      });
+
       test('a card deleted while the panel was answering stays deleted',
           () async {
         // The sheet can be dismissed mid-download and the card deleted from

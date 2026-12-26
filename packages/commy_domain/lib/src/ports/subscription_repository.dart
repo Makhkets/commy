@@ -19,6 +19,14 @@ abstract interface class SubscriptionRepository {
   /// Inserts or updates a subscription and its secret URL.
   Future<Result<void, CommyFailure>> upsert(Subscription subscription);
 
+  /// Applies a synchronous edit to the latest stored row in one transaction.
+  /// Returns the saved row, or `null` if it was deleted or [change] rejected
+  /// a stale result. The edit must keep the id and must not perform I/O.
+  Future<Result<Subscription?, CommyFailure>> updateExisting(
+    String id,
+    Subscription? Function(Subscription current) change,
+  );
+
   /// Removes a subscription, its secret URL and its nodes.
   Future<Result<void, CommyFailure>> deleteById(String id);
 
