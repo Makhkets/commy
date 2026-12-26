@@ -9,6 +9,7 @@ import 'package:commy_config/src/builder/config_platform.dart';
 import 'package:commy_config/src/builder/sing_box_keys.dart';
 import 'package:commy_config/src/builder/sing_box_tags.dart';
 import 'package:commy_config/src/internal/core_regex.dart';
+import 'package:commy_domain/commy_domain.dart';
 
 /// One `RoutingRule.matcher` string translated into core rule fields.
 ///
@@ -134,6 +135,14 @@ class RouteMatcher {
     String raw, {
     required ConfigPlatform platform,
   }) {
+    final parsed = _parse(raw, platform: platform);
+    if (parsed == null || !parsed.ruleSets.every(RuleSet.isValidTag)) {
+      return null;
+    }
+    return parsed;
+  }
+
+  static RouteMatcher? _parse(String raw, {required ConfigPlatform platform}) {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) {
       return null;

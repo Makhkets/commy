@@ -92,6 +92,46 @@ void main() {
   });
 
   group('AppSettings.ruleSetUrl', () {
+    test('only a single file name can fill a rule set template', () {
+      const current =
+          AppSettings(ruleSetSource: 'https://mirror.example/{tag}.srs');
+      for (final tag in [
+        '',
+        '.',
+        'folder/name',
+        'a?file',
+        'a#b',
+        'a b',
+        'a%2fb',
+        'a' * 250,
+      ]) {
+        expect(current.ruleSetUrl(tag), isNull, reason: tag);
+      }
+      for (final tag in [
+        'geoip-ru',
+        'regional.v2',
+        'set@cn',
+        'local_personal',
+        'テスト',
+      ]) {
+        final url = current.ruleSetUrl(tag);
+        expect(url?.pathSegments.single, '$tag.srs');
+      }
+    });
+
+    test('an invalid source does not become a destination', () {
+      for (final raw in const [
+        'relative/{tag}',
+        'file:///local/{tag}',
+        'https://@',
+        'https://user:pass@mirror.example/{tag}',
+        'https://mirror.example:65536/{tag}',
+        'http://mirror.example:9999999999999999999999/{tag}',
+      ]) {
+        expect(AppSettings(ruleSetSource: raw).ruleSetUrl('geoip-ru'), isNull);
+      }
+    });
+
     test('each kind of list comes from the repository that publishes it', () {
       const settings = AppSettings.defaults;
 

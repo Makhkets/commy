@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:commy_domain/src/core/json_map.dart';
 import 'package:commy_domain/src/core/json_read.dart';
 
@@ -22,6 +24,21 @@ class RuleSet {
         updatedAt:
             JsonRead.dateTimeOrNull(json, 'updatedAt') ?? DateTime.utc(1970),
       );
+
+  // Keep the extension and the staging suffix inside one file name.
+  static const _maxTagBytes = 200;
+  static final _tagPattern = RegExp(
+    r'^[\p{L}\p{N}_.@!+-]+$',
+    unicode: true,
+  );
+
+  /// Whether [tag] can be both a file name and a mirror template argument.
+  static bool isValidTag(String tag) =>
+      tag.isNotEmpty &&
+      tag.length <= _maxTagBytes &&
+      !tag.startsWith('.') &&
+      _tagPattern.hasMatch(tag) &&
+      utf8.encode(tag).length <= _maxTagBytes;
 
   /// Tag the routing rules refer to.
   final String tag;

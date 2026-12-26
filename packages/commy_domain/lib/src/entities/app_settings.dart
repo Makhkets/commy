@@ -3,6 +3,7 @@ import 'package:commy_domain/src/core/json_read.dart';
 import 'package:commy_domain/src/entities/log_line.dart';
 import 'package:commy_domain/src/entities/node_sort.dart';
 import 'package:commy_domain/src/entities/ping_method.dart';
+import 'package:commy_domain/src/entities/rule_set.dart';
 
 /// Theme preference. Deliberately not Flutter's `ThemeMode`: rule R5.
 enum AppThemeMode {
@@ -331,25 +332,39 @@ class AppSettings {
   /// An empty source is a deliberate setting, not a broken one: a user who
   /// wants no such request available clears the field, and the button that
   /// would make it goes away with it.
-  bool get isRuleSetSourceEnabled => ruleSetSource.trim().isNotEmpty;
+  bool get isRuleSetSourceEnabled => ruleSetUrl('geoip-ru') != null;
 
   /// Whether rule sets on disk are refreshed on their own.
   bool get isRuleSetAutoUpdateEnabled =>
       ruleSetUpdateDays > 0 && isRuleSetSourceEnabled;
 
-  /// The URL [tag] is fetched from, or `null` when no source is configured.
+  static final _mirrorAddress = RegExp(
+    r'^https?://(?:[^:/?#@\s\\]+|\[[0-9a-f:.]+\])(?::[0-9]{1,5})?(?:[/?][^#\s\\]*)?$',
+    caseSensitive: false,
+  );
+
+  /// Resolves [tag] only when both the tag and the configured source are valid.
   Uri? ruleSetUrl(String tag) {
     final template = ruleSetSource.trim();
-    if (template.isEmpty) {
+    if (template.isEmpty || !RuleSet.isValidTag(tag)) {
       return null;
     }
     final dash = tag.indexOf('-');
     final kind = dash < 0 ? tag : tag.substring(0, dash);
-    return Uri.tryParse(
-      template
-          .replaceAll(ruleSetTagToken, tag)
-          .replaceAll(ruleSetKindToken, kind),
-    );
+    final address = template
+        .replaceAll(ruleSetTagToken, tag)
+        .replaceAll(ruleSetKindToken, kind);
+    // Reject malformed ports before accessing Uri.port, which may throw.
+    if (!_mirrorAddress.hasMatch(address)) return null;
+    final uri = Uri.tryParse(address);
+    if (uri == null ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        uri.port < 1 ||
+        uri.port > 65535) {
+      return null;
+    }
+    return uri;
   }
 
   /// Returns a copy with the given fields replaced.

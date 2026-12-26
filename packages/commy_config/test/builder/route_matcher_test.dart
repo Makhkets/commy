@@ -9,6 +9,17 @@ RouteMatcher? _parse(String raw, {ConfigPlatform? platform}) =>
 
 void main() {
   group('RouteMatcher', () {
+    test('a raw list tag must name one local file', () {
+      expect(
+        _parse('rule_set:my-list.v1,regional@cn')?.ruleSets,
+        {'my-list.v1', 'regional@cn'},
+      );
+      expect(_parse('ruleset:folder/list'), isNull);
+      expect(_parse('rule_set:one,two#fragment'), isNull);
+      expect(_parse('geosite:${'x' * 250}'), isNull);
+      expect(_parse('geoip:private,${'x' * 250}'), isNull);
+    });
+
     test('reads the domain family', () {
       expect(_parse('domain:a.example')!.fields, <String, Object?>{
         'domain': <String>['a.example'],
