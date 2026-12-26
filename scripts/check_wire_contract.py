@@ -112,6 +112,12 @@ def main() -> int:
     )
 
     ok &= compare(
+        "intents",
+        dart_values("system_intent.dart", r"wireName:\s*'([a-zA-Z]+)'"),
+        kotlin_values("Intents", r'=\s*"([a-zA-Z]+)"'),
+    )
+
+    ok &= compare(
         "error codes",
         dart_values("wire_error_codes.dart", r"=\s*'([a-z_]+)'"),
         kotlin_values("Errors", r'=\s*"([a-z_]+)"'),

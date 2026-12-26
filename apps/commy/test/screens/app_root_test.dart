@@ -1,5 +1,11 @@
+import 'dart:async';
+
 import 'package:commy/app.dart';
 import 'package:commy/src/di/infrastructure_providers.dart';
+import 'package:commy/src/router/app_router.dart';
+import 'package:commy/src/router/app_routes.dart';
+import 'package:commy/src/screens/home/widgets/node_picker_sheet.dart';
+import 'package:commy/src/screens/settings/settings_screen.dart';
 import 'package:commy/src/state/app_visibility.dart';
 import 'package:commy/src/state/system_intent_listener.dart';
 import 'package:commy/src/state/traffic_history.dart';
@@ -15,6 +21,42 @@ import '../support/commy_test_app.dart';
 
 /// The root widget, which everything else is rebuilt under.
 void main() {
+  testWidgets('the server notification returns to the underlying settings page',
+      (tester) async {
+    final events = StreamController<SystemIntent>.broadcast();
+    addTearDown(events.close);
+    final harness = CommyTestHarness(nodes: [testNode()]);
+    addTearDown(harness.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: harness.overrides(
+          extra: [
+            systemSettingsProvider.overrideWithValue(const _QuietSystem()),
+            systemIntentsProvider
+                .overrideWithValue(_TestIntents(events.stream)),
+          ],
+        ),
+        child: const CommyApp(),
+      ),
+    );
+    await settle(tester);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(CommyApp)),
+      listen: false,
+    );
+    container.read(routerProvider).go(AppRoutes.settings);
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsScreen), findsOneWidget);
+    events.add(const SystemIntent(kind: SystemIntentKind.servers));
+    await tester.pumpAndSettle();
+    expect(find.byType(NodePickerSheet), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(NodePickerSheet), findsNothing);
+    expect(find.byType(SettingsScreen), findsOneWidget);
+    expect(harness.settingsRepository.selectedNodeId, isNull);
+  });
+
   testWidgets('a traffic tick does not rebuild the app shell', (tester) async {
     // The root keeps the traffic window awake for the statistics screen. It
     // used to watch it, and the window is a new value every second while
@@ -27,7 +69,7 @@ void main() {
         overrides: harness.overrides(
           extra: <Override>[
             systemSettingsProvider.overrideWithValue(const _QuietSystem()),
-            systemIntentsProvider.overrideWithValue(const _NoIntents()),
+            systemIntentsProvider.overrideWithValue(const _TestIntents()),
           ],
         ),
         child: const CommyApp(),
@@ -67,7 +109,7 @@ void main() {
         overrides: harness.overrides(
           extra: <Override>[
             systemSettingsProvider.overrideWithValue(const _QuietSystem()),
-            systemIntentsProvider.overrideWithValue(const _NoIntents()),
+            systemIntentsProvider.overrideWithValue(const _TestIntents()),
           ],
         ),
         child: const CommyApp(),
@@ -109,10 +151,10 @@ class _QuietSystem extends SystemSettings {
   Future<DeviceDescription?> deviceInfo() async => null;
 }
 
-/// Nothing handed over from outside the app.
-class _NoIntents implements SystemIntents {
-  const _NoIntents();
+/// The stream from the platform, empty unless the test sends an intent.
+class _TestIntents implements SystemIntents {
+  const _TestIntents([this.events = const Stream<SystemIntent>.empty()]);
 
   @override
-  Stream<SystemIntent> get events => const Stream<SystemIntent>.empty();
+  final Stream<SystemIntent> events;
 }

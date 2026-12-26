@@ -127,6 +127,15 @@ internal class TunnelNotifications(private val context: Context) {
                     disconnectIntent,
                 ).setAuthenticationRequired(true).build(),
             )
+        if (notice.showServers) {
+            builder.addAction(
+                NotificationCompat.Action.Builder(
+                    R.drawable.ic_notification,
+                    strings.getString(R.string.notification_servers),
+                    serversIntent,
+                ).setAuthenticationRequired(true).build(),
+            )
+        }
         notice.speed?.let(builder::setSubText)
         notice.connectedAt?.let { since ->
             builder.setWhen(since).setShowWhen(true).setUsesChronometer(true)
@@ -391,18 +400,31 @@ internal class TunnelNotifications(private val context: Context) {
         },
     )
 
-    // Built once each. A PendingIntent is immutable and these two never vary,
+    // Built once each. A PendingIntent is immutable and these never vary,
     // so rebuilding them on every post was work the system had to de-duplicate
     // for us.
     private val openAppIntent by lazy { openApp(connect = false) }
 
     private val disconnectIntent by lazy { disconnect() }
 
+    // Extras are not part of PendingIntent identity. Reusing the request code
+    // of the content intent would turn every notification tap into a picker.
+    private val serversIntent by lazy {
+        PendingIntent.getActivity(
+            context,
+            REQUEST_SERVERS,
+            launchIntent().putExtra(IntentBus.EXTRA_OPEN, Wire.Intents.SERVERS),
+            FLAGS,
+        )
+    }
+
+    private fun launchIntent(): Intent = Intent(context, MainActivity::class.java)
+        .setAction(Intent.ACTION_MAIN)
+        .addCategory(Intent.CATEGORY_LAUNCHER)
+        .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
     private fun openApp(connect: Boolean = false): PendingIntent {
-        val intent = Intent(context, MainActivity::class.java)
-            .setAction(Intent.ACTION_MAIN)
-            .addCategory(Intent.CATEGORY_LAUNCHER)
-            .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val intent = launchIntent()
         if (connect) {
             intent.putExtra(IntentBus.EXTRA_CONNECT, true)
         }
@@ -427,6 +449,7 @@ internal class TunnelNotifications(private val context: Context) {
         const val ID_TUNNEL = 1001
         private const val ID_PROMPT = 1002
         private const val ID_CORE = 1003
+        private const val REQUEST_SERVERS = 4
 
         private const val CHANNEL_TUNNEL = "commy.tunnel"
         private const val CHANNEL_CORE = "commy.core"

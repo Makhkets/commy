@@ -29,7 +29,10 @@ enum SystemIntentKind {
 
   /// "Import what is on the clipboard" — the launcher shortcut. Carries no
   /// text: the clipboard is read here, once the app is in front.
-  paste(wireName: 'paste');
+  paste(wireName: 'paste'),
+
+  /// Opens the full picker from the VPN notification without selecting a node.
+  servers(wireName: 'servers');
 
   const SystemIntentKind({required this.wireName});
 

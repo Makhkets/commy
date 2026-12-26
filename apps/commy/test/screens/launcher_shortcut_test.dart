@@ -1,4 +1,5 @@
 import 'package:commy/src/screens/home/home_screen.dart';
+import 'package:commy/src/screens/home/widgets/node_picker_sheet.dart';
 import 'package:commy/src/screens/import/paste_sheet.dart';
 import 'package:commy/src/screens/import/qr_scan_sheet.dart';
 import 'package:commy/src/state/system_intent_listener.dart';
@@ -36,13 +37,14 @@ void main() {
   Future<CommyTestHarness> pumpHome(
     WidgetTester tester, {
     String? clipboard,
+    List<ProxyNode>? nodes,
   }) async {
     tester.view
       ..physicalSize = const Size(420, 1600)
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final harness = CommyTestHarness(
-      nodes: <ProxyNode>[testNode()],
+      nodes: nodes ?? <ProxyNode>[testNode()],
       clipboard: clipboard,
     );
     addTearDown(harness.dispose);
@@ -93,6 +95,88 @@ void main() {
 
     expect(find.byType(QrScanSheet), findsOneWidget);
   });
+
+  testWidgets('the notification opens all groups once and keeps the selection',
+      (tester) async {
+    final harness = await pumpHome(
+      tester,
+      nodes: [
+        testNode(id: 'a', name: 'Oslo', subscriptionId: 'first'),
+        testNode(id: 'b', name: 'Toronto', subscriptionId: 'second'),
+      ],
+    );
+    final selected = harness.settingsRepository.selectedNodeId;
+    raise(tester, SystemIntentKind.servers);
+    await settle(tester);
+    raise(tester, SystemIntentKind.servers);
+    await settle(tester);
+
+    final picker = find.byType(NodePickerSheet, skipOffstage: false);
+    expect(picker, findsOneWidget);
+    expect(tester.widget<NodePickerSheet>(picker).everyServer, isTrue);
+    expect(tester.widget<NodePickerSheet>(picker).connectOnPick, isFalse);
+    for (final name in ['Oslo', 'Toronto']) {
+      expect(
+        find.descendant(of: picker, matching: find.text(name)),
+        findsOneWidget,
+      );
+    }
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(picker, findsNothing);
+    expect(harness.settingsRepository.selectedNodeId, selected);
+  });
+
+  testWidgets(
+      'a notification left over after the last removal opens no empty picker',
+      (tester) async {
+    await pumpHome(tester, nodes: []);
+    raise(tester, SystemIntentKind.servers);
+    await settle(tester);
+    expect(find.byType(NodePickerSheet), findsNothing);
+    expect(find.byType(PasteSheet), findsNothing);
+  });
+
+  for (final fromLink in [false, true]) {
+    testWidgets('an early ${fromLink ? 'link' : 'notification'} waits for home',
+        (tester) async {
+      final ready = ValueNotifier(false);
+      addTearDown(ready.dispose);
+      final harness = CommyTestHarness(nodes: [testNode()]);
+      addTearDown(harness.dispose);
+      const waiting = Key('waiting');
+      await tester.pumpWidget(
+        harness.wrap(
+          ValueListenableBuilder<bool>(
+            valueListenable: ready,
+            builder: (_, loaded, __) =>
+                loaded ? const HomeScreen() : const SizedBox(key: waiting),
+          ),
+          status: const TunnelStatus.idle(),
+        ),
+      );
+      final container = ProviderScope.containerOf(
+        tester.element(find.byKey(waiting)),
+        listen: false,
+      );
+      if (fromLink) {
+        container.read(pendingImportProvider.notifier).offer(link);
+      } else {
+        container.read(pendingShortcutProvider.notifier).offer(
+              SystemIntentKind.servers,
+            );
+      }
+      ready.value = true;
+      await tester.pumpAndSettle();
+      expect(container.read(pendingImportProvider), isNull);
+      expect(container.read(pendingShortcutProvider), isNull);
+      final sheet = find.byType(fromLink ? PasteSheet : NodePickerSheet);
+      expect(sheet, findsOneWidget);
+      if (fromLink) {
+        expect(tester.widget<PasteSheet>(sheet).initialText, link);
+      }
+    });
+  }
 
   testWidgets('a shortcut is answered once', (tester) async {
     await pumpHome(tester);

@@ -212,6 +212,9 @@ internal object Wire {
          * app is in front — Android 10+ hides it from anything that is not.
          */
         const val PASTE = "paste"
+
+        /** Open the server picker. Only the user's choice can change the route. */
+        const val SERVERS = "servers"
     }
 
     /** Error codes. A closed set; matches `WireErrorCodes`. */

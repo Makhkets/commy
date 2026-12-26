@@ -1,12 +1,24 @@
 package dev.commy.app.wire
 
 import android.content.Intent
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Which launches publish the intent that started the activity. */
 class IntentBusTest {
+
+    @Test
+    fun `screen shortcuts only open known views and never accept a route or start command`() {
+        for (kind in listOf("scan", "paste", "servers")) {
+            assertEquals(kind, IntentBus.screenKind(kind))
+        }
+        for (other in listOf(null, "connect", "link", "text", "file", "servers?id=1", "unknown")) {
+            assertNull(IntentBus.screenKind(other))
+        }
+    }
 
     @Test
     fun `a launch from the tile or a link asks for what it carries`() {

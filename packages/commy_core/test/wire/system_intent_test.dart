@@ -40,6 +40,12 @@ void main() {
       expect(paste?.payload, isNull);
     });
 
+    test('the notification opens the picker without a server or a link', () {
+      final intent = SystemIntent.tryParse('{"kind":"servers"}');
+      expect(intent?.kind, SystemIntentKind.servers);
+      expect(intent?.payload, isNull);
+    });
+
     test('reads a Quick Settings tap, which carries nothing', () {
       final intent = SystemIntent.tryParse('{"kind":"connect"}');
 

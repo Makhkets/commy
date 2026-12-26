@@ -11,6 +11,7 @@
     <string name="notification_connected">Подключено</string>
     <string name="notification_stopping">Отключение…</string>
     <string name="notification_error">Отключено</string>
+    <string name="notification_servers">Все серверы</string>
     <string name="notification_disconnect">Отключить</string>
 
     <string name="notification_speed">↑ %1$s/с   ↓ %2$s/с</string>

@@ -41,8 +41,8 @@ class PendingImport extends Notifier<String?> {
   void take() => state = null;
 }
 
-/// A launcher shortcut that asked for a screen — the QR scanner or the paste
-/// sheet — and has not been answered yet. Set by [systemIntentProvider],
+/// A launcher shortcut or notification action waiting for its screen.
+/// Set by [systemIntentProvider],
 /// taken by the home screen, which opens the sheet.
 final pendingShortcutProvider =
     NotifierProvider<PendingShortcut, SystemIntentKind?>(PendingShortcut.new);
@@ -89,8 +89,8 @@ final systemIntentProvider = Provider<void>((ref) {
           unawaited(ref.read(tunnelControllerProvider.notifier).connect());
         case SystemIntentKind.scan:
         case SystemIntentKind.paste:
-          // A launcher shortcut: the screen that opens it is the home
-          // screen's to show, like a link's import sheet.
+        case SystemIntentKind.servers:
+          // These actions open a sheet. The user decides what to do there.
           ref.read(pendingShortcutProvider.notifier).offer(intent.kind);
       }
     },

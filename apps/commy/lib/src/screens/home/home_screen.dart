@@ -63,6 +63,63 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   bool _showSearch = false;
+  bool _showingServers = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Android can deliver the launch intent before the first home frame.
+    // Once mounted, the listeners below consume later events immediately.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _offerImport(ref.read(pendingImportProvider));
+      _openShortcut(ref.read(pendingShortcutProvider));
+    });
+  }
+
+  void _offerImport(String? payload) {
+    if (payload == null || payload.isEmpty) return;
+    ref.read(pendingImportProvider.notifier).take();
+    ref.read(importControllerProvider.notifier).reset();
+    unawaited(PasteSheet.show(context, initialText: payload));
+  }
+
+  void _openShortcut(SystemIntentKind? kind) {
+    if (kind == null) return;
+    ref.read(pendingShortcutProvider.notifier).take();
+    switch (kind) {
+      case SystemIntentKind.servers:
+        unawaited(_openServers());
+      case SystemIntentKind.scan:
+        ref.read(importControllerProvider.notifier).reset();
+        unawaited(QrScanSheet.show(context));
+      case SystemIntentKind.paste:
+        // Android makes the clipboard available once the app is in front.
+        ref.read(importControllerProvider.notifier).reset();
+        unawaited(_pasteFromClipboard(context, ref));
+      case SystemIntentKind.link ||
+            SystemIntentKind.text ||
+            SystemIntentKind.file ||
+            SystemIntentKind.connect:
+        break;
+    }
+  }
+
+  Future<void> _openServers() async {
+    if (_showingServers) return;
+    _showingServers = true;
+    try {
+      // The activity can be new while the VPN still runs. Let the encrypted
+      // store load first. The home screen already handles read errors.
+      final nodes = await ref.read(nodesProvider.future).onError<Object>(
+            (_, __) => const <ProxyNode>[],
+          );
+      if (!mounted || nodes.isEmpty) return;
+      await NodePickerSheet.show(context, everyServer: true);
+    } finally {
+      _showingServers = false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -70,39 +127,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final nodes = ref.watch(nodesProvider);
     final subscriptions = ref.watch(subscriptionsProvider);
 
-    // A link tapped in another app lands here. It opens the sheet pre-filled
-    // rather than importing on its own: the user has to see what arrived
-    // before it becomes a stored server.
     ref
-      ..listen<String?>(pendingImportProvider, (previous, next) {
-        if (next == null || next.isEmpty) {
-          return;
-        }
-        ref.read(pendingImportProvider.notifier).take();
-        ref.read(importControllerProvider.notifier).reset();
-        unawaited(PasteSheet.show(context, initialText: next));
-      })
-      // A launcher shortcut: the scanner, or the paste sheet with whatever
-      // the clipboard holds. Read here and not on the native side — Android
-      // 10+ shows the clipboard only to the app in front, which this now is.
-      ..listen<SystemIntentKind?>(pendingShortcutProvider, (previous, next) {
-        if (next == null) {
-          return;
-        }
-        ref.read(pendingShortcutProvider.notifier).take();
-        ref.read(importControllerProvider.notifier).reset();
-        switch (next) {
-          case SystemIntentKind.scan:
-            unawaited(QrScanSheet.show(context));
-          case SystemIntentKind.paste:
-            unawaited(_pasteFromClipboard(context, ref));
-          case SystemIntentKind.link ||
-                SystemIntentKind.text ||
-                SystemIntentKind.file ||
-                SystemIntentKind.connect:
-            break;
-        }
-      });
+      ..listen<String?>(
+        pendingImportProvider,
+        (_, next) => _offerImport(next),
+      )
+      ..listen<SystemIntentKind?>(
+        pendingShortcutProvider,
+        (_, next) => _openShortcut(next),
+      );
 
     // One decision, handed to both slots: either the connection is a pane of
     // its own and the body is nothing but the list, or the two are the single

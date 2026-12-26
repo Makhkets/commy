@@ -23,8 +23,17 @@
 | `EventChannel` | `dev.commy.app/traffic` | Kotlin → Dart |
 | `EventChannel` | `dev.commy.app/logs` | Kotlin → Dart |
 | `EventChannel` | `dev.commy.app/connections` | Kotlin → Dart |
+| `EventChannel` | `dev.commy.app/intents` | Kotlin → Dart |
 
-Имена лежат в `WireChannels` (`lib/src/wire/wire_channels.dart`) и больше нигде.
+В Dart имена каналов заданы в `WireChannels`, в Kotlin — в `Wire.Channels`.
+
+Канал `intents` передаёт тип действия в поле `kind`. Для `link` содержимое
+приходит в `uri`, для `text` в `text`. Событие `file` означает, что прочесть
+файл не удалось. Остальные события не несут данных пользователя. `connect`
+просит подключиться, `scan` открывает сканер, `paste` открывает вставку из
+буфера. Событие `{"kind":"servers"}` открывает список серверов для выбора
+вручную без изменения подключения. При запуске из истории событие повторно
+не обрабатывается. Список типов сверяет `scripts/check_wire_contract.py`.
 
 **Все полезные нагрузки — JSON-строки**, а не `Map`. Причина не в эстетике:
 кодек `StandardMessageCodec` по-разному округляет целые больше 2^31 на разных

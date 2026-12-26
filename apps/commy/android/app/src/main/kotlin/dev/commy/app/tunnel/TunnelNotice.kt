@@ -13,6 +13,8 @@ internal data class TunnelNotice private constructor(
     val speed: String?,
     val language: String?,
 ) {
+    val showServers: Boolean get() = state == Wire.States.CONNECTED
+
     companion object {
         fun create(
             state: String,

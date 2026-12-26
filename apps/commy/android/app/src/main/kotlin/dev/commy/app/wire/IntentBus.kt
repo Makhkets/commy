@@ -125,14 +125,17 @@ internal object IntentBus {
         }
     }
 
+    /** Screen requests cannot forward a payload or select a server. */
+    fun screenKind(value: String?): String? = when (value) {
+        Wire.Intents.SCAN, Wire.Intents.PASTE, Wire.Intents.SERVERS -> value
+        else -> null
+    }
+
     private fun encode(intent: Intent): String? {
         if (intent.getBooleanExtra(EXTRA_CONNECT, false)) {
             return event(Wire.Intents.CONNECT)
         }
-        when (intent.getStringExtra(EXTRA_OPEN)) {
-            Wire.Intents.SCAN -> return event(Wire.Intents.SCAN)
-            Wire.Intents.PASTE -> return event(Wire.Intents.PASTE)
-        }
+        screenKind(intent.getStringExtra(EXTRA_OPEN))?.let { return event(it) }
         return when (intent.action) {
             Intent.ACTION_VIEW -> {
                 val uri = intent.data ?: return null
@@ -173,9 +176,6 @@ internal object IntentBus {
     /** Set on the intent that opens the app from the tile or a notification. */
     const val EXTRA_CONNECT = "dev.commy.app.extra.CONNECT"
 
-    /**
-     * Which screen a launcher shortcut opens: [Wire.Intents.SCAN] or
-     * [Wire.Intents.PASTE]. Anything else is ignored.
-     */
+    /** Which screen a launcher shortcut or notification opens. See [screenKind]. */
     const val EXTRA_OPEN = "dev.commy.app.extra.OPEN"
 }

@@ -22,9 +22,9 @@ matching the tag out of this file and uses it as the release notes.
   its details and end just that connection after confirmation.
 - Search a redacted configuration, jump between matches and save the current
   filtered log view as a text file through the Android file picker.
-- The Android notification shows session duration. Its public lock-screen
-  version hides throughput and controls. The home screen reports when Android
-  holds the blocking interface.
+- The Android notification shows session duration and opens the full server
+  picker on request. Its public lock-screen version hides throughput and
+  controls. The home screen reports when Android holds the blocking interface.
 - When an Xray JSON file contains load balancers, import and manual refresh
   explain that only the individual servers are used. Commy skips the balancers
   and their health checks.

@@ -2,8 +2,10 @@ package dev.commy.app.tunnel
 
 import dev.commy.app.wire.Wire
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TunnelNoticeTest {
@@ -31,7 +33,14 @@ class TunnelNoticeTest {
             val result = notice(state = state, speed = "20 B/s")
             assertNull(result.connectedAt)
             assertNull(result.speed)
+            assertFalse(result.showServers)
         }
+    }
+
+    @Test
+    fun `the picker is available throughout a connected session even without a timer`() {
+        assertTrue(notice().showServers)
+        assertTrue(notice(since = null).showServers)
     }
 
     @Test

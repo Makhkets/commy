@@ -318,26 +318,30 @@ void main() {
     },
   );
 
-  screenGolden(
-    'server_picker',
-    screen: const Scaffold(
-      body: Align(
-        alignment: Alignment.bottomCenter,
-        child: CommySheetSurface(child: NodePickerSheet()),
+  for (final allServers in [false, true]) {
+    screenGolden(
+      allServers ? 'notification_servers' : 'server_picker',
+      screen: Scaffold(
+        body: Align(
+          alignment: Alignment.bottomCenter,
+          child: CommySheetSurface(
+            child: NodePickerSheet(everyServer: allServers),
+          ),
+        ),
       ),
-    ),
-    harness: () => CommyTestHarness(
-      nodes: [
-        nodes.first.copyWith(isFavorite: true),
-        ...nodes.skip(1),
-        testNode(id: 'another', name: 'Berlin West', countryCode: 'DE'),
-      ],
-      subscriptions: [subscription],
-    ),
-    seed: (harness) =>
-        harness.settingsRepository.writeSelectedNodeId('sub-1-1'),
-    status: const TunnelStatus.idle(),
-  );
+      harness: () => CommyTestHarness(
+        nodes: [
+          nodes.first.copyWith(isFavorite: true),
+          ...nodes.skip(1),
+          testNode(id: 'another', name: 'Berlin West', countryCode: 'DE'),
+        ],
+        subscriptions: [subscription],
+      ),
+      seed: (harness) =>
+          harness.settingsRepository.writeSelectedNodeId('sub-1-1'),
+      status: const TunnelStatus.idle(),
+    );
+  }
 
   screenGolden(
     'home_connected_desktop',

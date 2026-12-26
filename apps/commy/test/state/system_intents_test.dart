@@ -65,6 +65,16 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('the notification forwards only a picker request',
+      (tester) async {
+    final container = await pumpApp(tester);
+    intents.add(const SystemIntent(kind: SystemIntentKind.servers));
+    await settle(tester);
+    expect(container.read(pendingShortcutProvider), SystemIntentKind.servers);
+    expect(container.read(pendingImportProvider), isNull);
+    expect(harness.settingsRepository.selectedNodeId, isNull);
+  });
+
   testWidgets('a file that was read is offered like shared text',
       (tester) async {
     final container = await pumpApp(tester);
