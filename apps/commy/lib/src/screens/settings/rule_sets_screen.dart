@@ -19,17 +19,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-/// Exception E-2, with the address it will use printed above the button.
+/// Lists referenced by this profile and any unused files still on disk.
 ///
-/// docs/09-security-privacy.md sets the terms and this screen keeps them: the
-/// download happens only when the user presses Download, the source is theirs
-/// to change — their own mirror included — and clearing the field removes the
-/// ability to make the request at all. Nothing here fetches on open, on a
-/// timer, or on the rules changing.
-///
-/// It offers the tags the user's own rules name, not a catalogue. A rule set
-/// nobody references is a few megabytes downloaded to sit on disk, and a
-/// catalogue is also a list of everything we would like you to want.
+/// Opening the screen performs no requests. The user can opt into a separate
+/// refresh schedule for previously downloaded lists, or remove the source
+/// to disable both manual and scheduled downloads.
 class RuleSetsScreen extends ConsumerWidget {
   /// Creates the screen.
   const RuleSetsScreen({super.key});
@@ -55,13 +49,52 @@ class RuleSetsScreen extends ConsumerWidget {
     final spacing = context.spacing;
     final controller = ref.read(ruleSetControllerProvider.notifier);
     final action = ref.watch(ruleSetControllerProvider);
-    final settings = ref.watch(settingsProvider).value ?? AppSettings.defaults;
-    final policy =
-        ref.watch(routingPolicyProvider).value ?? RoutingPolicy.defaults;
-    final onDisk = <String, RuleSet>{
-      for (final set in ref.watch(ruleSetsProvider).value ?? const <RuleSet>[])
-        set.tag: set,
-    };
+    final preferences = ref.watch(settingsProvider);
+    final routing = ref.watch(routingPolicyProvider);
+    final files = ref.watch(ruleSetsProvider);
+    final settings = preferences.asData?.value;
+    final policy = routing.asData?.value;
+    final stored = files.asData?.value;
+
+    Widget scaffold(Widget body) => AdaptiveScaffold(
+          destinations: AppSection.destinationsFor(t),
+          selectedIndex: AppSection.routing.index,
+          onDestinationSelected: (index) => AppSection.select(context, index),
+          appBar: CommyAppBar.section(
+            title: t.ruleSets.title,
+            backSemanticLabel: t.a11y.back,
+            onBack: () => context.go(AppRoutes.routing),
+          ),
+          body: body,
+        );
+
+    if (preferences.hasError || routing.hasError || files.hasError) {
+      return scaffold(
+        ListView(
+          padding: EdgeInsets.all(spacing.s4),
+          children: <Widget>[
+            EmptyState(
+              icon: CommyIcons.warning,
+              title: t.ruleSets.loadFailed,
+              message: t.ruleSets.loadRetryHint,
+              actionLabel: t.common.retry,
+              onAction: () {
+                ref
+                  ..invalidate(settingsProvider)
+                  ..invalidate(routingPolicyProvider)
+                  ..invalidate(ruleSetsProvider);
+              },
+            ),
+          ],
+        ),
+      );
+    }
+    if (settings == null || policy == null || stored == null) {
+      return scaffold(
+        Center(child: CommySpinner(semanticLabel: t.common.loading)),
+      );
+    }
+    final onDisk = <String, RuleSet>{for (final set in stored) set.tag: set};
     final now = ref.watch(clockProvider).value ?? DateTime.now();
 
     final needed = RouteSectionBuilder.requiredRuleSets(
@@ -73,16 +106,8 @@ class RuleSetsScreen extends ConsumerWidget {
         if (!needed.contains(tag)) tag,
     ]..sort();
 
-    return AdaptiveScaffold(
-      destinations: AppSection.destinationsFor(t),
-      selectedIndex: AppSection.routing.index,
-      onDestinationSelected: (index) => AppSection.select(context, index),
-      appBar: CommyAppBar.section(
-        title: t.ruleSets.title,
-        backSemanticLabel: t.a11y.back,
-        onBack: () => context.go(AppRoutes.routing),
-      ),
-      body: ListView(
+    return scaffold(
+      ListView(
         padding: EdgeInsets.only(bottom: spacing.s10),
         children: <Widget>[
           Padding(
@@ -122,7 +147,14 @@ class RuleSetsScreen extends ConsumerWidget {
                 ),
             ],
           ),
-          SectionLabel(t.ruleSets.needed),
+          SectionLabel(
+            needed.isEmpty
+                ? t.ruleSets.needed
+                : t.ruleSets.progress(
+                    have: needed.where(onDisk.containsKey).length,
+                    need: needed.length,
+                  ),
+          ),
           if (needed.isEmpty)
             Padding(
               padding: EdgeInsets.symmetric(horizontal: spacing.s4),
@@ -143,9 +175,19 @@ class RuleSetsScreen extends ConsumerWidget {
                     stored: onDisk[tag],
                     now: now,
                     isDownloading: action.downloadingTag == tag,
+                    isDeleting: action.deletingTag == tag,
+                    canDelete: !action.isBusy,
                     canDownload:
-                        settings.isRuleSetSourceEnabled && !action.isBusy,
-                    onDownload: () => unawaited(_download(context, ref, tag)),
+                        settings.ruleSetUrl(tag) != null && !action.isBusy,
+                    onDownload: () => unawaited(
+                      _download(
+                        context,
+                        ref,
+                        tag,
+                        source: settings.ruleSetSource,
+                        hadFile: onDisk.containsKey(tag),
+                      ),
+                    ),
                     onDelete: onDisk.containsKey(tag)
                         ? () => unawaited(
                               _confirmDelete(context, controller, tag),
@@ -163,7 +205,9 @@ class RuleSetsScreen extends ConsumerWidget {
                     tag: tag,
                     stored: onDisk[tag],
                     now: now,
-                    isDownloading: false,
+                    isDownloading: action.downloadingTag == tag,
+                    isDeleting: action.deletingTag == tag,
+                    canDelete: !action.isBusy,
                     canDownload: false,
                     isUnused: true,
                     onDelete: () =>
@@ -182,27 +226,20 @@ class RuleSetsScreen extends ConsumerWidget {
   Future<void> _download(
     BuildContext context,
     WidgetRef ref,
-    String tag,
-  ) async {
+    String tag, {
+    required String source,
+    required bool hadFile,
+  }) async {
     final t = Translations.of(context);
-    final ok = await ref.read(ruleSetControllerProvider.notifier).download(tag);
+    final ok = await ref
+        .read(ruleSetControllerProvider.notifier)
+        .download(tag, expectedSource: source);
     if (!context.mounted) {
       return;
     }
     if (!ok) {
-      // A download that failed used to say nothing at all: the spinner
-      // stopped, the row still read "not downloaded", and the user was left
-      // to guess whether the mirror is blocked, the template is wrong or the
-      // press did not register. This is one of the three requests this app is
-      // allowed to make and it fails often in the weather this product lives
-      // in, so it owes an answer — and, per docs/05-ux-flows.md, a route to
-      // the diagnostics, which the toast now carries.
-      //
-      // The sentence is this screen's own, deliberately. The data layer
-      // reports every network failure as `subscriptionUnreachable`, so
-      // `FailureText` would have said "the subscription server is not
-      // answering" about a geoip mirror — a wrong answer is worse than a
-      // short one. Which mirror and why is in the log the toast points at.
+      // Network failures share the subscription error type. Give the
+      // mirror its own message and link to the already redacted log.
       final failure = ref.read(ruleSetControllerProvider).failure;
       if (failure == null) {
         // Refused before it started: no template, or one already running.
@@ -210,7 +247,11 @@ class RuleSetsScreen extends ConsumerWidget {
       }
       ToastMessenger.show(
         context,
-        message: t.ruleSets.downloadFailed(tag: tag),
+        message: switch (failure) {
+          ConfigInvalidFailure() when hadFile => t.ruleSets.keptFile(tag: tag),
+          ConfigInvalidFailure() => t.ruleSets.invalidFile(tag: tag),
+          _ => t.ruleSets.downloadFailed(tag: tag),
+        },
         tone: CommyTone.error,
         icon: CommyIcons.warning,
         actionLabel: t.error.openLogs,
@@ -238,7 +279,7 @@ class RuleSetsScreen extends ConsumerWidget {
       title: t.ruleSets.source,
       builder: (context) => _SourceSheet(current: settings.ruleSetSource),
     );
-    if (edited == null) {
+    if (edited == null || !context.mounted) {
       return;
     }
     await ref
@@ -255,10 +296,9 @@ class RuleSetsScreen extends ConsumerWidget {
     final days = await CommySheet.show<int>(
       context: context,
       title: t.ruleSets.autoUpdateTitle,
-      builder: (context) =>
-          _IntervalSheet(current: settings.ruleSetUpdateDays),
+      builder: (context) => _IntervalSheet(current: settings.ruleSetUpdateDays),
     );
-    if (days == null) {
+    if (days == null || !context.mounted) {
       return;
     }
     await ref
@@ -276,18 +316,25 @@ class RuleSetsScreen extends ConsumerWidget {
       context: context,
       title: t.ruleSets.deleteConfirm.title,
       builder: (context) => _DeleteConfirmation(
-        body: t.ruleSets.deleteConfirm.body,
+        body: t.ruleSets.deleteConfirm.body(tag: tag),
         confirmLabel: t.ruleSets.deleteConfirm.confirm,
         cancelLabel: t.ruleSets.deleteConfirm.cancel,
       ),
     );
-    if (confirmed ?? false) {
-      await controller.delete(tag);
+    if (confirmed != true || !context.mounted) return;
+    final busy = controller.isBusy;
+    final ok = await controller.delete(tag);
+    if (!ok && context.mounted) {
+      ToastMessenger.show(
+        context,
+        message: busy ? t.ruleSets.busy : t.ruleSets.deleteFailed(tag: tag),
+        tone: CommyTone.error,
+        icon: CommyIcons.warning,
+      );
     }
   }
 }
 
-/// One rule set: what it is, whether it is here, and what can be done to it.
 /// The four schedules, one tap each, with what they mean above them.
 class _IntervalSheet extends StatelessWidget {
   const _IntervalSheet({required this.current});
@@ -339,7 +386,9 @@ class _RuleSetTile extends StatelessWidget {
     required this.stored,
     required this.now,
     required this.isDownloading,
+    required this.isDeleting,
     required this.canDownload,
+    required this.canDelete,
     this.isUnused = false,
     this.onDownload,
     this.onDelete,
@@ -349,7 +398,9 @@ class _RuleSetTile extends StatelessWidget {
   final RuleSet? stored;
   final DateTime now;
   final bool isDownloading;
+  final bool isDeleting;
   final bool canDownload;
+  final bool canDelete;
   final bool isUnused;
   final VoidCallback? onDownload;
   final VoidCallback? onDelete;
@@ -358,34 +409,81 @@ class _RuleSetTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Translations.of(context);
     final spacing = context.spacing;
-    final file = stored;
+    final label = stored == null ? t.ruleSets.download : t.ruleSets.update;
+    final actionLabel = t.ruleSets.tagAction(action: label, tag: tag);
+    final deleteLabel = t.ruleSets.tagAction(
+      action: t.ruleSets.deleteConfirm.confirm,
+      tag: tag,
+    );
 
-    return SettingsTile(
-      icon: file == null ? CommyIcons.empty : CommyIcons.document,
-      title: tag,
-      subtitle: _subtitle(t),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          if (isDownloading)
-            CommySpinner(semanticLabel: t.ruleSets.download)
-          else if (onDownload != null)
-            CommyButton(
-              label: file == null ? t.ruleSets.download : t.ruleSets.update,
-              variant: CommyButtonVariant.ghost,
-              isCompact: true,
-              onPressed: canDownload ? onDownload : null,
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: spacing.s4,
+          vertical: spacing.s3,
+        ),
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: spacing.s3,
+          runSpacing: spacing.s1,
+          children: <Widget>[
+            Semantics(
+              container: true,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    tag,
+                    style: context.typography.body.copyWith(
+                      color: context.colors.textPrimary,
+                    ),
+                  ),
+                  SizedBox(height: spacing.s05),
+                  Text(
+                    _subtitle(t),
+                    style: context.typography.caption.copyWith(
+                      color: context.colors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          if (onDelete != null) ...<Widget>[
-            SizedBox(width: spacing.s1),
-            CommyIconButton(
-              icon: CommyIcons.delete,
-              onPressed: onDelete,
-              semanticLabel: t.ruleSets.deleteConfirm.confirm,
-              tooltip: t.ruleSets.deleteConfirm.confirm,
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                if (isDownloading || isDeleting)
+                  CommySpinner(
+                    semanticLabel: isDeleting ? deleteLabel : actionLabel,
+                  )
+                else ...<Widget>[
+                  if (onDownload != null)
+                    Flexible(
+                      child: CommyButton(
+                        label: label,
+                        semanticLabel: actionLabel,
+                        variant: CommyButtonVariant.ghost,
+                        isCompact: true,
+                        onPressed: canDownload ? onDownload : null,
+                      ),
+                    ),
+                  if (onDelete != null) ...<Widget>[
+                    if (onDownload != null) SizedBox(width: spacing.s1),
+                    CommyIconButton(
+                      icon: CommyIcons.delete,
+                      onPressed: canDelete ? onDelete : null,
+                      semanticLabel: deleteLabel,
+                      tooltip: deleteLabel,
+                    ),
+                  ],
+                ],
+              ],
             ),
           ],
-        ],
+        ),
       ),
     );
   }
@@ -466,24 +564,12 @@ class _SourceSheetState extends State<_SourceSheet> {
   /// by one who has to trust that we never fire it.
   void _submit() {
     final value = _value.text.trim();
-    if (value.isNotEmpty && !_isHttp(value)) {
+    if (value.isNotEmpty &&
+        !AppSettings(ruleSetSource: value).isRuleSetSourceEnabled) {
       setState(() => _showError = true);
       return;
     }
     Navigator.of(context).pop(value);
-  }
-
-  bool _isHttp(String raw) {
-    final url = Uri.tryParse(
-      raw
-          .replaceAll(AppSettings.ruleSetTagToken, 'x')
-          .replaceAll(AppSettings.ruleSetKindToken, 'x'),
-    );
-    if (url == null || url.host.isEmpty) {
-      return false;
-    }
-    final scheme = url.scheme.toLowerCase();
-    return scheme == 'http' || scheme == 'https';
   }
 }
 

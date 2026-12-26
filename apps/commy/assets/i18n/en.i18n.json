@@ -342,13 +342,21 @@
   },
 
   "ruleSets": {
+    "loadFailed": "Could not read settings or rule sets",
+    "loadRetryHint": "Check access to the app’s files and try again.",
+    "progress": "$have of $need required lists downloaded",
+    "tagAction": "$action $tag",
+    "invalidFile": "The $tag file failed validation",
+    "keptFile": "The $tag file failed validation. The previous version is still in use.",
+    "deleteFailed": "Could not delete the $tag list",
+    "busy": "Wait for the current operation to finish, then try again",
     "title": "Rule sets",
-    "intro": "A rule naming geosite: or geoip: needs a compiled list on disk. Nothing is downloaded until you ask — with the button or a schedule. The address below is the one that will be asked.",
+    "intro": "Download the lists your geoip and geosite rules need. You can schedule updates after the first download.",
     "source": "Source",
     "sourceLabel": "Address template",
     "sourceHelp": "$token is replaced with the tag being fetched, $kind with geoip or geosite. Clear the field to make downloading unavailable.",
     "sourceOff": "No source — downloading is off",
-    "sourceInvalid": "That does not look like an http or https address",
+    "sourceInvalid": "Enter an HTTP or HTTPS address without credentials or a fragment.",
     "needed": "Needed by your rules",
     "onDisk": "On disk",
     "download": "Download",
@@ -370,7 +378,7 @@
     "autoUpdateBody": "Commy fetches them again on this schedule — only the ones already on the phone and used by your rules, from the same address as the button. Off — only when you tap Update.",
     "deleteConfirm": {
       "title": "Delete this list?",
-      "body": "The rules that name it stay where they are and stop applying until it is downloaded again.",
+      "body": "Rules that use “$tag” will stay in your profile and stop applying until you download the list again.",
       "confirm": "Delete",
       "cancel": "Cancel"
     }

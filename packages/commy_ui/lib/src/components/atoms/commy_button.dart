@@ -96,7 +96,6 @@ class CommyButton extends StatelessWidget {
       container: true,
       button: true,
       enabled: isEnabled,
-      label: semanticLabel,
       child: CommyFocusable(
         onActivate: isEnabled ? onPressed : null,
         builder: (context, {required isFocused}) => CommyPressable(
@@ -149,6 +148,7 @@ class CommyButton extends StatelessWidget {
                         Flexible(
                           child: Text(
                             label,
+                            semanticsLabel: semanticLabel,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             textAlign: TextAlign.center,

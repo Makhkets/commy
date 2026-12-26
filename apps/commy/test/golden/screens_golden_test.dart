@@ -15,6 +15,7 @@ import 'package:commy/src/screens/import/qr_scan_sheet.dart';
 import 'package:commy/src/screens/settings/about_screen.dart';
 import 'package:commy/src/screens/settings/backup_password_sheet.dart';
 import 'package:commy/src/screens/settings/routing_screen.dart';
+import 'package:commy/src/screens/settings/rule_sets_screen.dart';
 import 'package:commy/src/screens/settings/service_address_sheet.dart';
 import 'package:commy/src/screens/settings/settings_screen.dart';
 import 'package:commy/src/state/import_controller.dart';
@@ -506,6 +507,38 @@ void main() {
         ),
       );
     },
+  );
+
+  screenGolden(
+    'rule_sets',
+    screen: const RuleSetsScreen(),
+    harness: () => CommyTestHarness(
+      ruleSets: <RuleSet>[
+        RuleSet(
+          tag: 'geoip-ru',
+          sizeBytes: 2118246,
+          updatedAt: CommyTestHarness.now.subtract(const Duration(days: 2)),
+        ),
+      ],
+    ),
+    seed: (harness) => harness.routingRepository.write(
+      const RoutingPolicy(
+        blockAds: true,
+        rules: <RoutingRule>[
+          RoutingRule(
+            id: 'r1',
+            matcher: 'geoip:ru,private',
+            action: RuleAction.direct,
+          ),
+          RoutingRule(
+            id: 'r2',
+            matcher: 'geosite:ru',
+            action: RuleAction.block,
+            sortIndex: 1,
+          ),
+        ],
+      ),
+    ),
   );
 
   screenGolden(

@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:commy/gen/strings.g.dart';
 import 'package:commy/src/screens/settings/rule_sets_screen.dart';
+import 'package:commy/src/state/library_providers.dart';
 import 'package:commy_domain/commy_domain.dart';
 import 'package:commy_ui/commy_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/commy_test_app.dart';
@@ -28,9 +32,13 @@ void main() {
     List<RoutingRule> rules = const <RoutingRule>[],
     List<RuleSet> onDisk = const <RuleSet>[],
     String? source,
+    double width = 420,
+    double scale = 1,
+    List<Override> extra = const <Override>[],
   }) async {
+    final size = Size(width, 2000 * scale);
     tester.view
-      ..physicalSize = const Size(420, 2000)
+      ..physicalSize = size
       ..devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -51,7 +59,17 @@ void main() {
     }
     harness.ruleSetRepository.requests.clear();
 
-    await tester.pumpWidget(harness.wrap(const RuleSetsScreen()));
+    addTearDown(harness.dispose);
+    await tester.pumpWidget(
+      harness.wrap(
+        MediaQuery(
+          data:
+              MediaQueryData(size: size, textScaler: TextScaler.linear(scale)),
+          child: const RuleSetsScreen(),
+        ),
+        extra: extra,
+      ),
+    );
     await tester.pumpAndSettle();
   }
 
@@ -200,6 +218,10 @@ void main() {
     await tester.tap(find.byIcon(CommyIcons.delete).first);
     await tester.pumpAndSettle();
     expect(find.text(t.ruleSets.deleteConfirm.title), findsOneWidget);
+    expect(
+      find.text(t.ruleSets.deleteConfirm.body(tag: 'geosite-ru')),
+      findsOneWidget,
+    );
 
     await tester.tap(find.text(t.ruleSets.deleteConfirm.confirm));
     await tester.pumpAndSettle();
@@ -210,8 +232,139 @@ void main() {
     expect(find.text(t.ruleSets.missing), findsOneWidget);
   });
 
+  RuleSet stored(String tag) => RuleSet(
+        tag: tag,
+        sizeBytes: 1024,
+        updatedAt: CommyTestHarness.now,
+      );
+
+  testWidgets('a failed directory read offers a retry without downloading',
+      (tester) async {
+    var failed = true;
+    await pumpScreen(
+      tester,
+      rules: [rule('geoip:ru')],
+      extra: [
+        ruleSetsProvider.overrideWith(
+          (ref) => failed
+              ? Stream<List<RuleSet>>.error(StateError('Cannot list files'))
+              : Stream.value([stored('geoip-ru')]),
+        ),
+      ],
+    );
+    expect(find.text(t.ruleSets.loadFailed), findsOneWidget);
+    expect(find.text(t.ruleSets.download), findsNothing);
+    failed = false;
+    await tester.tap(find.text(t.common.retry));
+    await tester.pumpAndSettle();
+    expect(find.text(t.ruleSets.update), findsOneWidget);
+    expect(harness.ruleSetRepository.requests, isEmpty);
+  });
+
+  testWidgets('each action is announced with its own tag exactly once',
+      (tester) async {
+    await pumpScreen(
+      tester,
+      rules: [rule('geoip:ru'), rule('geosite:ru')],
+      onDisk: [stored('geoip-ru'), stored('geosite-extra')],
+    );
+    expect(
+      find.text(t.ruleSets.progress(have: 1, need: 2)),
+      findsOneWidget,
+    );
+    void check(String action, String tag) => expect(
+          find.bySemanticsLabel(t.ruleSets.tagAction(action: action, tag: tag)),
+          findsOneWidget,
+        );
+    check(t.ruleSets.update, 'geoip-ru');
+    check(t.ruleSets.download, 'geosite-ru');
+    check(t.ruleSets.deleteConfirm.confirm, 'geoip-ru');
+    check(t.ruleSets.deleteConfirm.confirm, 'geosite-extra');
+    expect(find.bySemanticsLabel(t.ruleSets.update), findsNothing);
+  });
+
+  testWidgets('long names wrap above all controls at 200 percent',
+      (tester) async {
+    const tag = 'geosite-category-ads-all';
+    await pumpScreen(
+      tester,
+      width: 320,
+      scale: 2,
+      rules: [rule('geosite:category-ads-all')],
+      onDisk: [stored(tag)],
+    );
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.getTopLeft(find.text(t.ruleSets.update)).dy,
+      greaterThan(tester.getBottomLeft(find.text(tag)).dy),
+    );
+  });
+
+  testWidgets('another list cannot be removed while checking an update',
+      (tester) async {
+    await pumpScreen(
+      tester,
+      rules: [rule('geoip:ru')],
+      onDisk: [stored('geosite-extra')],
+    );
+    final gate = Completer<void>();
+    harness.ruleSetRepository.pendingDownload = gate.future;
+    await tester.tap(find.text(t.ruleSets.download));
+    await tester.pump();
+    expect(find.byType(CommySpinner), findsOneWidget);
+    final delete = find.widgetWithIcon(CommyIconButton, CommyIcons.delete);
+    expect(tester.widget<CommyIconButton>(delete).onPressed, isNull);
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(harness.ruleSetRepository.sets, hasLength(2));
+  });
+
+  for (final existing in [false, true]) {
+    testWidgets('a corrupt file explains the outcome, existing = $existing',
+        (tester) async {
+      const tag = 'geoip-ru';
+      await pumpScreen(
+        tester,
+        rules: [rule('geoip:ru')],
+        onDisk: [if (existing) stored(tag)],
+      );
+      harness.ruleSetRepository.failure = const ConfigInvalidFailure('Bad SRS');
+      await tester.tap(
+        find.text(existing ? t.ruleSets.update : t.ruleSets.download),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          existing
+              ? t.ruleSets.keptFile(tag: tag)
+              : t.ruleSets.invalidFile(tag: tag),
+        ),
+        findsOneWidget,
+      );
+      expect(harness.ruleSetRepository.sets, hasLength(existing ? 1 : 0));
+    });
+  }
+
+  testWidgets('credentials in the mirror address are rejected before saving',
+      (tester) async {
+    await pumpScreen(tester, rules: [rule('geoip:ru')]);
+    await tester.tap(find.text(t.ruleSets.sourceLabel));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byType(EditableText),
+      'https://user:pass@mirror.example/{tag}.srs',
+    );
+    await tester.tap(find.text(t.common.save));
+    await tester.pumpAndSettle();
+    expect(find.text(t.ruleSets.sourceInvalid), findsOneWidget);
+    final stored = await harness.settingsRepository.read();
+    expect(stored.valueOrNull?.ruleSetSource, AppSettings.defaultRuleSetSource);
+    expect(harness.ruleSetRepository.requests, isEmpty);
+  });
+
   group('automatic updates (E-2, E-3)', () {
-    testWidgets('are off until the user picks an interval, and picking one '
+    testWidgets(
+        'are off until the user picks an interval, and picking one '
         'stores it', (tester) async {
       await pumpScreen(tester, rules: <RoutingRule>[rule('geosite:ru')]);
 

@@ -65,6 +65,11 @@ matching the tag out of this file and uses it as the release notes.
 - Large imports parse off the UI isolate. Combining multiple Xray documents
   or pasted links no longer recopies every previous result at each step.
 - Redaction covers log tags and exported snapshots as well as messages.
+- Android checks downloaded rule lists before replacing a working file.
+  A partial download, an HTML error page or an invalid list leaves the previous
+  version in place. Scheduled refreshes recheck the selected source, interval,
+  profile and files before each request. List actions now name the affected
+  file for screen readers and in the delete confirmation.
 
 ### Build and testing
 
