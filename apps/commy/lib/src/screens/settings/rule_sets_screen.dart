@@ -6,6 +6,7 @@ import 'package:commy/src/i18n/relative_time.dart';
 import 'package:commy/src/i18n/translations_locale.dart';
 import 'package:commy/src/router/app_routes.dart';
 import 'package:commy/src/router/app_sections.dart';
+import 'package:commy/src/screens/settings/service_address_sheet.dart';
 import 'package:commy/src/state/library_providers.dart';
 import 'package:commy/src/state/rule_set_controller.dart';
 import 'package:commy/src/state/settings_controller.dart';
@@ -274,17 +275,15 @@ class RuleSetsScreen extends ConsumerWidget {
     AppSettings settings,
   ) async {
     final t = Translations.of(context);
-    final edited = await CommySheet.show<String>(
+    final controller = ref.read(settingsControllerProvider.notifier);
+    await CommySheet.show<void>(
       context: context,
       title: t.ruleSets.source,
-      builder: (context) => _SourceSheet(current: settings.ruleSetSource),
+      builder: (context) => ServiceAddressSheet.ruleSets(
+        current: settings.ruleSetSource,
+        onSave: controller.setRuleSetSource,
+      ),
     );
-    if (edited == null || !context.mounted) {
-      return;
-    }
-    await ref
-        .read(settingsControllerProvider.notifier)
-        .setRuleSetSource(edited);
   }
 
   Future<void> _editInterval(
@@ -498,78 +497,6 @@ class _RuleSetTile extends StatelessWidget {
       age: RelativeTime.coarse(file.ageAt(now), t),
     );
     return isUnused ? '$line · ${t.ruleSets.unused}' : line;
-  }
-}
-
-/// The address template, checked before it is stored.
-class _SourceSheet extends StatefulWidget {
-  const _SourceSheet({required this.current});
-
-  final String current;
-
-  @override
-  State<_SourceSheet> createState() => _SourceSheetState();
-}
-
-class _SourceSheetState extends State<_SourceSheet> {
-  late final TextEditingController _value = TextEditingController(
-    text: widget.current,
-  );
-  bool _showError = false;
-
-  @override
-  void dispose() {
-    _value.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final t = Translations.of(context);
-    final spacing = context.spacing;
-
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: spacing.s4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          CommyTextField(
-            controller: _value,
-            labelText: t.ruleSets.sourceLabel,
-            helperText: t.ruleSets.sourceHelp(
-              token: AppSettings.ruleSetTagToken,
-              kind: AppSettings.ruleSetKindToken,
-            ),
-            errorText: _showError ? t.ruleSets.sourceInvalid : null,
-            autofocus: true,
-            isMonospace: true,
-            keyboardType: TextInputType.url,
-            onChanged: (_) {
-              if (_showError) {
-                setState(() => _showError = false);
-              }
-            },
-          ),
-          SizedBox(height: spacing.s5),
-          CommyButton(label: t.common.save, onPressed: _submit),
-          SizedBox(height: spacing.s4),
-        ],
-      ),
-    );
-  }
-
-  /// An empty template is accepted and means "no downloads": rule R1 is
-  /// better served by a user who can switch the exception off entirely than
-  /// by one who has to trust that we never fire it.
-  void _submit() {
-    final value = _value.text.trim();
-    if (value.isNotEmpty &&
-        !AppSettings(ruleSetSource: value).isRuleSetSourceEnabled) {
-      setState(() => _showError = true);
-      return;
-    }
-    Navigator.of(context).pop(value);
   }
 }
 

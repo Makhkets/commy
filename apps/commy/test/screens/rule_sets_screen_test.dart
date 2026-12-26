@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:commy/gen/strings.g.dart';
 import 'package:commy/src/screens/settings/rule_sets_screen.dart';
+import 'package:commy/src/screens/settings/service_address_sheet.dart';
 import 'package:commy/src/state/library_providers.dart';
 import 'package:commy_domain/commy_domain.dart';
 import 'package:commy_ui/commy_ui.dart';
@@ -360,6 +361,57 @@ void main() {
     final stored = await harness.settingsRepository.read();
     expect(stored.valueOrNull?.ruleSetSource, AppSettings.defaultRuleSetSource);
     expect(harness.ruleSetRepository.requests, isEmpty);
+  });
+
+  testWidgets('a cleared source can be restored without any request',
+      (tester) async {
+    await pumpScreen(tester, rules: [rule('geoip:ru')]);
+    await tester.tap(find.text(t.ruleSets.sourceLabel));
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel(t.a11y.clearField));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(t.common.save));
+    await tester.pumpAndSettle();
+    expect(find.text(t.ruleSets.sourceOff), findsOneWidget);
+    expect(find.text(t.ruleSets.autoUpdate), findsNothing);
+
+    await tester.tap(find.text(t.ruleSets.sourceLabel));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(t.settings.silence.endpointReset));
+    await tester.pumpAndSettle();
+    final before = await harness.settingsRepository.read();
+    expect(before.valueOrNull?.ruleSetSource, isEmpty);
+    await tester.tap(find.text(t.common.save));
+    await tester.pumpAndSettle();
+    final after = await harness.settingsRepository.read();
+    expect(after.valueOrNull?.ruleSetSource, AppSettings.defaultRuleSetSource);
+    expect(after.valueOrNull?.isRuleSetAutoUpdateEnabled, isFalse);
+    expect(harness.ruleSetRepository.requests, isEmpty);
+  });
+
+  testWidgets('a failed source save keeps the entered template for retry',
+      (tester) async {
+    final host = CommyTestHarness();
+    addTearDown(host.dispose);
+    const draft = 'https://mirror.example/public/{tag}.srs';
+    await tester.pumpWidget(
+      host.wrap(
+        Scaffold(
+          body: ServiceAddressSheet.ruleSets(
+            current: 'https://user:pass@bad.example/{tag}.srs',
+            onSave: (_) async => false,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final field = find.byType(EditableText);
+    expect(tester.widget<EditableText>(field).controller.text, isEmpty);
+    await tester.enterText(field, draft);
+    await tester.tap(find.text(t.common.save));
+    await tester.pumpAndSettle();
+    expect(find.text(t.settings.silence.endpointSaveFailed), findsOneWidget);
+    expect(tester.widget<EditableText>(field).controller.text, draft);
   });
 
   group('automatic updates (E-2, E-3)', () {

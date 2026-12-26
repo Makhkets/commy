@@ -284,13 +284,13 @@ class SettingsController extends Notifier<CommyFailure?> {
   /// An empty template is a valid answer and switches the exception off: a
   /// user who wants the request to be impossible rather than merely unused
   /// clears the field, and the buttons that would make it go away.
-  Future<void> setRuleSetSource(String template) async {
+  Future<bool> setRuleSetSource(String template) async {
     final source = template.trim();
     if (source.isNotEmpty &&
         !AppSettings(ruleSetSource: source).isRuleSetSourceEnabled) {
-      return;
+      return false;
     }
-    await _update(
+    return _update(
       (current) => current.copyWith(
         ruleSetSource: source,
         ruleSetUpdateDays: source.isEmpty || !current.isRuleSetSourceEnabled

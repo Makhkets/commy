@@ -16,8 +16,15 @@ class ServiceAddressSheet extends StatefulWidget {
     super.key,
   });
 
-  /// Determines the allowed URL schemes, explanation and default address.
-  final ServiceEndpoint service;
+  /// Edits a mirror template. Saving an empty template disables downloads.
+  const ServiceAddressSheet.ruleSets({
+    required this.current,
+    required this.onSave,
+    super.key,
+  }) : service = null;
+
+  /// A service URL, or null for a rule set template.
+  final ServiceEndpoint? service;
 
   /// Last configured address. A legacy private URL is never echoed here.
   final String current;
@@ -58,7 +65,7 @@ enum _Problem { invalid, storage }
 
 class _ServiceAddressSheetState extends State<ServiceAddressSheet> {
   late final _value = TextEditingController(
-    text: widget.service.parse(widget.current)?.toString() ?? '',
+    text: _validated(widget.current) ?? '',
   );
   _Problem? _problem;
   bool _saving = false;
@@ -69,11 +76,22 @@ class _ServiceAddressSheetState extends State<ServiceAddressSheet> {
     super.dispose();
   }
 
+  String? _validated(String input) {
+    final service = widget.service;
+    if (service != null) return service.parse(input)?.toString();
+    final source = input.trim();
+    if (source.isEmpty) return '';
+    return AppSettings(ruleSetSource: source).isRuleSetSourceEnabled
+        ? source
+        : null;
+  }
+
   Future<void> _submit() async {
     if (_saving) {
       return;
     }
-    if (widget.service.parse(_value.text) == null) {
+    final address = _validated(_value.text);
+    if (address == null) {
       setState(() => _problem = _Problem.invalid);
       return;
     }
@@ -81,7 +99,7 @@ class _ServiceAddressSheetState extends State<ServiceAddressSheet> {
       _saving = true;
       _problem = null;
     });
-    final saved = await widget.onSave(_value.text);
+    final saved = await widget.onSave(address);
     if (!mounted) {
       return;
     }
@@ -99,10 +117,29 @@ class _ServiceAddressSheetState extends State<ServiceAddressSheet> {
   Widget build(BuildContext context) {
     final t = Translations.of(context);
     final labels = t.settings.silence;
-    final ip = widget.service == ServiceEndpoint.ip;
-    final defaultUrl = ip
-        ? SettingsController.defaultIpCheckUrl
-        : AppSettings.defaultLatencyProbeUrl;
+    final (label, help, defaultUrl, invalid) = switch (widget.service) {
+      ServiceEndpoint.ip => (
+          labels.endpointLabel,
+          labels.endpointHelp,
+          SettingsController.defaultIpCheckUrl,
+          labels.endpointInvalid,
+        ),
+      ServiceEndpoint.latency => (
+          labels.probeLabel,
+          labels.probeHelp,
+          AppSettings.defaultLatencyProbeUrl,
+          labels.probeInvalid,
+        ),
+      null => (
+          t.ruleSets.sourceLabel,
+          t.ruleSets.sourceHelp(
+            token: AppSettings.ruleSetTagToken,
+            kind: AppSettings.ruleSetKindToken,
+          ),
+          AppSettings.defaultRuleSetSource,
+          t.ruleSets.sourceInvalid,
+        ),
+    };
     final spacing = context.spacing;
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: spacing.s5),
@@ -114,9 +151,10 @@ class _ServiceAddressSheetState extends State<ServiceAddressSheet> {
             controller: _value,
             autofocus: true,
             enabled: !_saving,
-            labelText: ip ? labels.endpointLabel : labels.probeLabel,
-            helperText: ip ? labels.endpointHelp : labels.probeHelp,
-            hintText: defaultUrl,
+            labelText: label,
+            helperText: help,
+            hintText:
+                widget.service == null ? t.ruleSets.sourceOff : defaultUrl,
             suffix: ValueListenableBuilder<TextEditingValue>(
               valueListenable: _value,
               builder: (context, value, _) => value.text.isEmpty || _saving
@@ -131,12 +169,13 @@ class _ServiceAddressSheetState extends State<ServiceAddressSheet> {
                     ),
             ),
             errorText: switch (_problem) {
-              _Problem.invalid =>
-                ip ? labels.endpointInvalid : labels.probeInvalid,
+              _Problem.invalid => invalid,
               _Problem.storage => labels.endpointSaveFailed,
               null => null,
             },
             isMonospace: true,
+            minLines: 1,
+            maxLines: 4,
             keyboardType: TextInputType.url,
             textInputAction: TextInputAction.done,
             onChanged: (_) {

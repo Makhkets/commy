@@ -753,6 +753,22 @@ void main() {
     ),
   );
   screenGolden(
+    'rule_set_source',
+    size: const Size(390, 560),
+    screen: Scaffold(
+      body: Align(
+        alignment: Alignment.bottomCenter,
+        child: CommySheetSurface(
+          title: t.ruleSets.source,
+          child: ServiceAddressSheet.ruleSets(
+            current: AppSettings.defaultRuleSetSource,
+            onSave: (_) async => true,
+          ),
+        ),
+      ),
+    ),
+  );
+  screenGolden(
     'proxy_check_service',
     size: const Size(390, 560),
     screen: Scaffold(
