@@ -34,6 +34,50 @@ final coreStatusProvider = StreamProvider<TunnelStatus>((ref) {
   return ref.watch(coreClientProvider).status;
 });
 
+/// The manual destination shown beside the connect button.
+///
+/// Resolve against the same unfiltered panel order as [TunnelController].
+/// A first import or a removed server may leave no stored selection. An
+/// already running tunnel, however, must never be labelled with a guess.
+final manualRouteNodeProvider = Provider<ProxyNode?>((ref) {
+  final status = ref.watch(coreStatusProvider).value;
+  if (status is TunnelConnected ||
+      status is TunnelChecking ||
+      status is TunnelStopping) {
+    return ref.watch(selectedNodeProvider);
+  }
+  final choice = ref.watch(selectedNodeIdProvider);
+  if (choice.isLoading && !choice.hasValue) {
+    return null;
+  }
+  final all = ref.watch(nodesProvider).value ?? const <ProxyNode>[];
+  return _manualTarget(all, choice.value);
+});
+
+ProxyNode? _manualTarget(List<ProxyNode> all, String? selectedId) {
+  if (selectedId != null) {
+    for (final node in all) {
+      if (node.id == selectedId) {
+        return node;
+      }
+    }
+  }
+  return all.firstOrNull;
+}
+
+/// The server whose row is marked as the active one, or `null` when none is.
+///
+/// Deliberately not the same question as "what is stored". On Auto the core
+/// chooses, and the stored id is only the server the list leads with — marking
+/// it would tell the user their traffic is on a server that may well not be
+/// carrying any. Every list in the app asks this, not the selection.
+final activeNodeIdProvider = Provider<String?>((ref) {
+  if (ref.watch(autoSelectedProvider)) {
+    return null;
+  }
+  return ref.watch(manualRouteNodeProvider)?.id;
+});
+
 /// Live throughput. One sample a second while the tunnel is up.
 final trafficProvider = StreamProvider<TrafficSample>((ref) {
   return ref.watch(coreClientProvider).traffic;
@@ -1400,14 +1444,12 @@ class TunnelController extends Notifier<TunnelActionState> {
         // been deleted, or a refresh may have given the server a new id; a
         // connect to it failed with "the selected node no longer exists"
         // while the chip under the button named nothing at all.
-        if (selected != null && all.any((node) => node.id == selected)) {
-          return selected;
-        }
+        return _manualTarget(all, selected)?.id;
       } on Object {
         // A selection that cannot be read is no selection: fall through to
         // the first server, as a user who never picked one gets.
       }
-      return all.isEmpty ? null : all.first.id;
+      return _manualTarget(all, null)?.id;
     } on Object {
       return null;
     } finally {

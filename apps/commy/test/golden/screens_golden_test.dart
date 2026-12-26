@@ -308,8 +308,7 @@ void main() {
       nodes: nodes,
       subscriptions: <Subscription>[subscription],
     ),
-    seed: (harness) =>
-        harness.settingsRepository.writeSelectedNodeId('sub-1-1'),
+    // A first import previews exactly what Connect will choose.
     status: const TunnelStatus.idle(),
   );
 

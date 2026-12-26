@@ -291,19 +291,6 @@ final autoSelectedProvider = Provider<bool>((ref) {
   );
 });
 
-/// The server whose row is marked as the active one, or `null` when none is.
-///
-/// Deliberately not the same question as "what is stored". On Auto the core
-/// chooses, and the stored id is only the server the list leads with — marking
-/// it would tell the user their traffic is on a server that may well not be
-/// carrying any. Every list in the app asks this, not the selection.
-final activeNodeIdProvider = Provider<String?>((ref) {
-  if (ref.watch(autoSelectedProvider)) {
-    return null;
-  }
-  return ref.watch(selectedNodeIdProvider).value;
-});
-
 /// The currently selected node, resolved against the stored list.
 final selectedNodeProvider = Provider<ProxyNode?>((ref) {
   final id = ref.watch(selectedNodeIdProvider).value;

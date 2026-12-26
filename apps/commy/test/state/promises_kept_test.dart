@@ -189,6 +189,32 @@ void main() {
   /// Found on a device: one link imported, no row tapped, and the only large
   /// control on the screen did nothing at all.
   group('the connect button with nothing picked yet', () {
+    test('a removed selection previews the same fallback the button uses',
+        () async {
+      final harness = CommyTestHarness(
+        nodes: [
+          testNode(name: 'Warsaw'),
+          testNode(id: 'node-2', name: 'Berlin'),
+        ],
+      );
+      addTearDown(harness.dispose);
+      await harness.settingsRepository.writeSelectedNodeId('removed');
+      final container = ProviderContainer(overrides: harness.overrides());
+      addTearDown(container.dispose);
+      container
+        ..listen(activeNodeIdProvider, (_, __) {})
+        ..listen(coreStatusProvider, (_, __) {});
+      await container.read(nodesProvider.future);
+      await container.read(selectedNodeIdProvider.future);
+
+      expect(container.read(activeNodeIdProvider), 'node-1');
+      expect(container.read(manualRouteNodeProvider)?.name, 'Warsaw');
+      expect(container.read(selectedNodeIdProvider).value, 'removed');
+
+      await container.read(tunnelControllerProvider.notifier).toggle();
+      expect(container.read(selectedNodeIdProvider).value, 'node-1');
+    });
+
     test('connects to the first server and makes it the selection', () async {
       final harness = CommyTestHarness(
         nodes: <ProxyNode>[

@@ -302,6 +302,22 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('the first imported server is visible before a manual pick',
+        (tester) async {
+      await pumpHome(tester, status: const TunnelStatus.idle());
+      expect(routeOf(tester).serverName, 'Amsterdam 03');
+      expect(find.text(Translations().home.noNodeSelected), findsNothing);
+    });
+
+    testWidgets('a running session never guesses a missing selection',
+        (tester) async {
+      await pumpHome(
+        tester,
+        status: TunnelStatus.connected(since: CommyTestHarness.now),
+      );
+      expect(routeOf(tester).serverName, Translations().home.noNodeSelected);
+    });
+
     testWidgets('idle draws the idle route and offers no check',
         (tester) async {
       await pumpHome(tester, status: const TunnelStatus.idle());
@@ -865,7 +881,12 @@ void main() {
       final t = Translations();
       await pumpTwo(tester);
       // Pick a server first, so there is a mark to take away.
-      await tester.tap(find.text('Amsterdam 03'));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(NodeTile),
+          matching: find.text('Amsterdam 03'),
+        ),
+      );
       await settle(tester);
       expect(
         tester

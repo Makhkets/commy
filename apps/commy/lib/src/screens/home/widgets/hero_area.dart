@@ -45,8 +45,9 @@ class HeroArea extends ConsumerWidget {
     // the group chose it: "Auto" alone would leave the question this stop
     // exists to answer — through what? — unanswered.
     final isAuto = ref.watch(autoSelectedProvider);
-    final node =
-        isAuto ? ref.watch(autoNodeProvider) : ref.watch(selectedNodeProvider);
+    final node = isAuto
+        ? ref.watch(autoNodeProvider)
+        : ref.watch(manualRouteNodeProvider);
     // The flag a panel typed into the name goes into the flag slot, exactly
     // as in the list below.
     final label = node == null ? null : NodeLabel.of(node);
