@@ -117,18 +117,19 @@
     },
     "settingsApplied": "Settings applied to the tunnel",
     "ping": {
+      "withSkipped": "$count/$total · $note",
       "summary(plural, param=count)": {
         "one": "$count of $total answered",
         "other": "$count of $total answered"
       },
-      "best": "best: $name, $ms\u00a0ms",
+      "best": "Best · $name · $ms\u00a0ms",
       "noneAnswered(plural, param=count)": {
         "one": "$count server did not answer",
         "other": "None of the $count servers answered"
       },
       "skipped(plural, param=count)": {
-        "one": "$count UDP server skipped",
-        "other": "$count UDP servers skipped"
+        "one": "$count UDP skipped",
+        "other": "$count UDP skipped"
       },
       "single": "$name — $ms\u00a0ms",
       "singleSilent": "$name did not answer"

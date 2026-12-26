@@ -16,7 +16,7 @@ import '../support/commy_test_app.dart';
 
 /// How many lines the toasts `NoticeHost` writes take on a 360 dp phone.
 ///
-/// A toast sits at the top, over the app bar and the back button, and the
+/// A toast sits between the outer app bar controls. The
 /// sentences were written to a two-line budget that nothing checked: the
 /// ping summary shipped at three lines, and the automatic refresh's failure
 /// at eleven. The test font draws every glyph a full em wide, so this file

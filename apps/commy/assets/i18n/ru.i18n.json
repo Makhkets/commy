@@ -119,13 +119,14 @@
     },
     "settingsApplied": "Настройки применены к туннелю",
     "ping": {
+      "withSkipped": "$count/$total · $note",
       "summary(plural, param=count)": {
         "one": "Отвечает $count из $total",
         "few": "Отвечают $count из $total",
         "many": "Отвечают $count из $total",
         "other": "Отвечают $count из $total"
       },
-      "best": "лучший — $name, $ms\u00a0мс",
+      "best": "Лучший · $name · $ms\u00a0мс",
       "noneAnswered(plural, param=count)": {
         "one": "Ни один из $count сервера не ответил",
         "few": "Ни один из $count серверов не ответил",

@@ -146,24 +146,18 @@ class _NoticeHostState extends ConsumerState<NoticeHost> {
     ref.read(measurementProvider.notifier).clearOutcome();
   }
 
-  /// `Отвечают 15 из 17 · лучший — Finland, 90 мс · 2 UDP пропущены`, or the
-  /// one server by name.
-  ///
-  /// Short on purpose: a toast on a 360 dp phone has room for about sixty
-  /// characters in two lines, and that sentence is two lines there — pinned
-  /// by `notice_fit_test.dart`, in the real font. A longer server name takes
-  /// it to a third; the parts that are always there are what is kept short.
-  /// The method is left out — it is a setting the user chose — and so is a
-  /// "Ping:" lead: the user has just pressed the button and watched the
-  /// counter. "UDP", not "UDP-сервера": the list around the toast already
-  /// says what they are.
+  /// Keep the counts together and the best answer on its own line. The
+  /// toast leaves the app bar controls exposed on both sides. A long name
+  /// can wrap, while a common report fits two lines on a 360 dp phone.
   void _showReport(MeasurementReport report) {
     final ping = Translations.of(context).home.ping;
     final node = report.node;
     final latency = report.latency;
     final name = node == null ? '' : NodeLabel.of(node).text;
     final answered = report.reachable > 0;
-    final parts = <String>[
+    final skipped =
+        report.skipped > 0 ? ping.skipped(count: report.skipped) : null;
+    final lines = <String>[
       if (report.isSingle)
         latency == null
             ? ping.singleSilent(name: name)
@@ -171,17 +165,22 @@ class _NoticeHostState extends ConsumerState<NoticeHost> {
       else if (!answered)
         ping.noneAnswered(count: report.measured)
       else ...<String>[
-        ping.summary(count: report.reachable, total: report.measured),
+        if (skipped == null)
+          ping.summary(count: report.reachable, total: report.measured)
+        else
+          ping.withSkipped(
+            count: report.reachable,
+            total: report.measured,
+            note: skipped,
+          ),
         if (node != null && latency != null)
           ping.best(name: name, ms: latency.inMilliseconds),
       ],
-      if (report.skipped > 0) ping.skipped(count: report.skipped),
+      if (skipped != null && (report.isSingle || !answered)) skipped,
     ];
     ToastMessenger.show(
       context,
-      // Semicolons between the clauses: "the best" carries a comma of its
-      // own, and commas all the way through ran the sentence together.
-      message: parts.join('; '),
+      message: lines.join('\n'),
       tone: answered ? CommyTone.connected : CommyTone.error,
       icon: answered ? CommyIcons.success : CommyIcons.offline,
     );

@@ -1144,11 +1144,11 @@ void main() {
 
         final toast = expectToastAtTop(
           tester,
-          'Отвечают 15 из 17; лучший — Finland, 90\u00a0мс; 2 UDP пропущены',
+          '15/17 · 2 UDP пропущены\nЛучший · Finland · 90\u00a0мс',
         );
         expect(toast.tone, CommyTone.connected);
         expect(toast.icon, CommyIcons.success);
-        // The skipped servers ride along in the same sentence; the long form
+        // The skipped servers stay beside the counts. The long form
         // that explains what would measure them is for a run that measured
         // nothing, and a second toast would have overwritten the first.
         expect(find.textContaining('выберите GET'), findsNothing);
@@ -1255,7 +1255,7 @@ void main() {
 
         final toast = expectToastAtTop(
           tester,
-          'Отвечают 15 из 17; лучший — Finland, 90\u00a0мс',
+          'Отвечают 15 из 17\nЛучший · Finland · 90\u00a0мс',
         );
         expect(toast.tone, CommyTone.connected);
         expect(find.text(t.error.configInvalid.message), findsNothing);
