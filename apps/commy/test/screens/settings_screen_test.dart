@@ -610,12 +610,72 @@ void main() {
       InboundSectionBuilder.loopbackListenAddress,
     );
 
-    await tester.tap(switchFor(t.settings.connection.allowLan));
+    final labels = t.settings.connection;
+    await tester.tap(switchFor(labels.allowLan));
+    await tester.pumpAndSettle();
+    expect((await stored()).allowLan, isFalse);
+    expect(find.text(labels.lanExplain), findsOneWidget);
+    final input = find.byType(CommyTextField);
+    for (final invalid in ['70000', '0', '-1', '+80', '0x80', '']) {
+      await tester.enterText(input, invalid);
+      await tester.tap(find.text(labels.lanGrant));
+      await tester.pumpAndSettle();
+      expect(find.text(labels.lanInvalid), findsOneWidget);
+      expect((await stored()).allowLan, isFalse);
+    }
+    await tester.enterText(input, '8088');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect((await stored()).allowLan, isFalse);
+    await tester.tap(find.text(labels.lanGrant));
     await tester.pumpAndSettle();
 
     final after = InboundSectionBuilder.mixed(settings: await stored());
     expect((await stored()).allowLan, isTrue);
     expect(after[SingBoxKeys.listen], InboundSectionBuilder.lanListenAddress);
+    expect(after[SingBoxKeys.listenPort], 8088);
+    await tester.tap(find.text(labels.lanPort));
+    await tester.pumpAndSettle();
+    expect(find.text(labels.lanEdit), findsOneWidget);
+    await tester.enterText(input, '8899');
+    await tester.tap(find.text(t.common.save));
+    await tester.pumpAndSettle();
+    expect((await stored()).mixedPort, 8899);
+    expect((await stored()).allowLan, isTrue);
+    await tester.tap(find.text(labels.allowLan));
+    await tester.pumpAndSettle();
+    expect((await stored()).allowLan, isFalse);
+    expect((await stored()).mixedPort, 8899);
+    expect(find.text(labels.lanPort), findsNothing);
+    expect(find.text(labels.lanGrant), findsNothing);
+  });
+
+  testWidgets('cancelling LAN access discards a new port', (tester) async {
+    await pumpScreen(tester);
+    final labels = t.settings.connection;
+    await tester.tap(find.text(labels.allowLan));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(CommyTextField), '8088');
+    await tester.tap(find.text(t.common.cancel));
+    await tester.pumpAndSettle();
+    expect((await stored()).allowLan, isFalse);
+    expect((await stored()).mixedPort, AppSettings.defaultMixedPort);
+    expect(find.text(labels.lanGrant), findsNothing);
+  });
+
+  testWidgets('an unwritten LAN grant keeps the port editor open',
+      (tester) async {
+    await pumpScreen(tester, settingsWritable: false);
+    final labels = t.settings.connection;
+    await tester.tap(find.text(labels.allowLan));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(CommyTextField), '8088');
+    await tester.tap(find.text(labels.lanGrant));
+    await tester.pumpAndSettle();
+    expect(find.text(labels.lanSaveFailed), findsOneWidget);
+    expect(find.text('8088'), findsOneWidget);
+    expect((await stored()).allowLan, isFalse);
+    expect((await stored()).mixedPort, AppSettings.defaultMixedPort);
   });
 
   testWidgets('the IP check stores a probe URL and then clears it',

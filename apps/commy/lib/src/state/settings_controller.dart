@@ -175,9 +175,22 @@ class SettingsController extends Notifier<CommyFailure?> {
     await _update((current) => current.copyWith(failover: enabled));
   }
 
-  /// Shares the local proxy on the LAN.
-  Future<void> setAllowLan({required bool enabled}) async {
-    await _update((current) => current.copyWith(allowLan: enabled));
+  /// Stops sharing without discarding the user's port.
+  Future<void> disableLan() async {
+    await _update((current) => current.copyWith(allowLan: false));
+  }
+
+  /// Grants LAN access and sets the port in one write. A port editor opened
+  /// during sharing cannot grant access again after the user revokes it.
+  Future<bool> saveLanPort(int port, {required bool grantAccess}) async {
+    if (!AppSettings.isValidMixedPort(port)) return false;
+    var allowed = false;
+    final saved = await _update((current) {
+      if (!grantAccess && !current.allowLan) return current;
+      allowed = true;
+      return current.copyWith(allowLan: true, mixedPort: port);
+    });
+    return saved && allowed;
   }
 
   /// Turns "connect on boot" on or off.

@@ -420,11 +420,42 @@ class _ConnectionPane extends StatelessWidget {
               children: <Widget>[
                 HeroArea(),
                 _TunnelFailureBanner(),
+                _LanNotice(),
               ],
             ),
           ),
         );
       },
+    );
+  }
+}
+
+/// Keeps the open port visible when the user changes networks.
+class _LanNotice extends ConsumerWidget {
+  const _LanNotice();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(settingsProvider).asData?.value;
+    if (settings == null || !settings.allowLan) {
+      return const SizedBox.shrink();
+    }
+    final status = ref.watch(tunnelStatusProvider);
+    if (status is! TunnelConnected && status is! TunnelChecking) {
+      return const SizedBox.shrink();
+    }
+    final labels = Translations.of(context).settings.connection;
+    final spacing = context.spacing;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(spacing.s4, 0, spacing.s4, spacing.s3),
+      child: ErrorBanner(
+        tone: CommyTone.info,
+        message: labels.lanNotice(port: settings.mixedPort),
+        actionLabel: labels.lanStop,
+        onAction: () => unawaited(
+          ref.read(settingsControllerProvider.notifier).disableLan(),
+        ),
+      ),
     );
   }
 }
@@ -629,7 +660,8 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
     if (!widget.hasConnectionPane && !(search && keyboard)) {
       rows
         ..add((_) => HeroArea(searching: search))
-        ..add((_) => const _TunnelFailureBanner());
+        ..add((_) => const _TunnelFailureBanner())
+        ..add((_) => const _LanNotice());
     }
     if (showAuto && !autoInside) {
       rows

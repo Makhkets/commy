@@ -43,6 +43,8 @@ void main() {
     List<ProxyNode>? nodes,
     bool collapsed = false,
     bool hideUnavailable = false,
+    bool shareLan = false,
+    TunnelStatus status = const TunnelStatus.idle(),
     Size size = const Size(390, 1050),
     double scale = 1,
     double keyboardHeight = 0,
@@ -58,7 +60,10 @@ void main() {
       subscriptions: [
         testSubscription().copyWith(isCollapsed: collapsed, userInfo: quota),
       ],
-      settings: AppSettings(hideUnavailable: hideUnavailable),
+      settings: AppSettings(
+        hideUnavailable: hideUnavailable,
+        allowLan: shareLan,
+      ),
     );
     addTearDown(harness.dispose);
     await harness.settingsRepository.writeSelectedNodeId(amsterdam.id);
@@ -81,12 +86,41 @@ void main() {
           ),
           child: const HomeScreen(),
         ),
-        status: const TunnelStatus.idle(),
+        status: status,
       ),
     );
     await settle(tester);
     return harness;
   }
+
+  testWidgets('the active port can be closed from the home screen',
+      (tester) async {
+    final harness = await pumpLibrary(
+      tester,
+      shareLan: true,
+      status: TunnelStatus.connected(
+        since: CommyTestHarness.now,
+        nodeId: amsterdam.id,
+      ),
+    );
+    final labels = t.settings.connection;
+    final notice = labels.lanNotice(port: AppSettings.defaultMixedPort);
+    expect(find.text(notice), findsOneWidget);
+    await tester.tap(find.text(labels.lanStop));
+    await settle(tester);
+    expect(find.text(notice), findsNothing);
+    expect(find.text(labels.lanStop), findsNothing);
+    expect(
+      (await harness.settingsRepository.read()).valueOrNull!.allowLan,
+      isFalse,
+    );
+  });
+
+  testWidgets('an inactive tunnel does not advertise an open port',
+      (tester) async {
+    await pumpLibrary(tester, shareLan: true);
+    expect(find.text(t.settings.connection.lanStop), findsNothing);
+  });
 
   Future<void> startSearch(WidgetTester tester, [String text = '']) async {
     await tester.tap(find.byIcon(CommyIcons.search).first);

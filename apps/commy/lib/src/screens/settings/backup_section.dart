@@ -191,13 +191,19 @@ class BackupSection extends ConsumerWidget {
       return;
     }
 
+    final details = t.settings.backup.restoreConfirm.body(
+      date: _date(t, snapshot.createdAt.toLocal()),
+      contents: _contents(t, snapshot),
+    );
+    final settings = snapshot.settings;
+    final body = settings != null && settings.allowLan
+        ? '$details\n\n'
+            '${t.settings.connection.lanRestore(port: settings.mixedPort)}'
+        : details;
     final replace = await ConfirmSheet.show(
       context,
       title: t.settings.backup.restoreConfirm.title,
-      body: t.settings.backup.restoreConfirm.body(
-        date: _date(t, snapshot.createdAt.toLocal()),
-        contents: _contents(t, snapshot),
-      ),
+      body: body,
       confirmLabel: t.settings.backup.restoreConfirm.confirm,
       cancelLabel: t.settings.backup.restoreConfirm.cancel,
       icon: CommyIcons.restore,

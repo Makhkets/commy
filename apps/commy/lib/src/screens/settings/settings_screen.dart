@@ -6,6 +6,7 @@ import 'package:commy/src/router/app_routes.dart';
 import 'package:commy/src/router/app_sections.dart';
 import 'package:commy/src/screens/home/widgets/node_row.dart';
 import 'package:commy/src/screens/settings/backup_section.dart';
+import 'package:commy/src/screens/settings/lan_access_sheet.dart';
 import 'package:commy/src/screens/settings/rule_sets_screen.dart';
 import 'package:commy/src/screens/settings/service_address_sheet.dart';
 import 'package:commy/src/state/library_providers.dart';
@@ -346,10 +347,21 @@ class _Body extends ConsumerWidget {
               value: settings.allowLan,
               semanticLabel: t.settings.connection.allowLan,
               onChanged: (value) => unawaited(
-                controller.setAllowLan(enabled: value),
+                value
+                    ? LanAccessSheet.show(context, settings, controller)
+                    : controller.disableLan(),
               ),
             ),
           ),
+          if (settings.allowLan)
+            SettingsTile(
+              icon: CommyIcons.settings,
+              title: t.settings.connection.lanPort,
+              value: settings.mixedPort.toString(),
+              onTap: () => unawaited(
+                LanAccessSheet.show(context, settings, controller),
+              ),
+            ),
         ],
       ),
       // How the servers in the list are timed. Three rows and a radio, as

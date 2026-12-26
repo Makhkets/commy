@@ -14,6 +14,7 @@ import 'package:commy/src/screens/import/import_result_panel.dart';
 import 'package:commy/src/screens/import/qr_scan_sheet.dart';
 import 'package:commy/src/screens/settings/about_screen.dart';
 import 'package:commy/src/screens/settings/backup_password_sheet.dart';
+import 'package:commy/src/screens/settings/lan_access_sheet.dart';
 import 'package:commy/src/screens/settings/routing_screen.dart';
 import 'package:commy/src/screens/settings/rule_sets_screen.dart';
 import 'package:commy/src/screens/settings/service_address_sheet.dart';
@@ -231,6 +232,23 @@ void main() {
     harness: () => CommyTestHarness(
       nodes: nodes,
       subscriptions: <Subscription>[subscription],
+    ),
+    seed: (harness) =>
+        harness.settingsRepository.writeSelectedNodeId('sub-1-1'),
+    status: TunnelStatus.connected(
+      since: CommyTestHarness.now.subtract(const Duration(minutes: 42)),
+      nodeId: 'sub-1-1',
+    ),
+    extra: <Override>[liveTraffic],
+  );
+
+  screenGolden(
+    'lan_sharing',
+    screen: const HomeScreen(),
+    harness: () => CommyTestHarness(
+      nodes: nodes,
+      subscriptions: <Subscription>[subscription],
+      settings: const AppSettings(allowLan: true, mixedPort: 8088),
     ),
     seed: (harness) =>
         harness.settingsRepository.writeSelectedNodeId('sub-1-1'),
@@ -746,6 +764,23 @@ void main() {
           title: t.settings.silence.editIpCheck,
           child: ServiceAddressSheet(
             current: 'https://exit.example/ip',
+            onSave: (_) async => true,
+          ),
+        ),
+      ),
+    ),
+  );
+  screenGolden(
+    'lan_access',
+    size: const Size(390, 590),
+    screen: Scaffold(
+      body: Align(
+        alignment: Alignment.bottomCenter,
+        child: CommySheetSurface(
+          title: t.settings.connection.allowLan,
+          child: LanAccessSheet(
+            port: AppSettings.defaultMixedPort,
+            grantAccess: true,
             onSave: (_) async => true,
           ),
         ),

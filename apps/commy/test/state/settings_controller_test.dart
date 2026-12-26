@@ -23,6 +23,40 @@ void main() {
     });
   });
 
+  test('LAN sharing is granted with the selected port in one write', () async {
+    expect(await controller.saveLanPort(8088, grantAccess: true), isTrue);
+    expect(store.writes, 1);
+    final current = (await store.read()).valueOrNull!;
+    expect(current.allowLan, isTrue);
+    expect(current.mixedPort, 8088);
+    expect(await controller.saveLanPort(9191, grantAccess: false), isTrue);
+    expect((await store.read()).valueOrNull!.mixedPort, 9191);
+    expect(store.writes, 2);
+  });
+
+  test('a stale port editor cannot grant access after revocation', () async {
+    await controller.saveLanPort(8088, grantAccess: true);
+    final disabled = controller.disableLan();
+    final stale = controller.saveLanPort(9191, grantAccess: false);
+    await disabled;
+    expect(await stale, isFalse);
+    final current = (await store.read()).valueOrNull!;
+    expect(current.allowLan, isFalse);
+    expect(current.mixedPort, 8088);
+    expect(store.writes, 2);
+  });
+
+  test('invalid or unwritten ports never enable LAN access', () async {
+    expect(await controller.saveLanPort(65536, grantAccess: true), isFalse);
+    expect(await controller.saveLanPort(0, grantAccess: true), isFalse);
+    expect(store.writes, 0);
+    store.rejectNextWrite = true;
+    expect(await controller.saveLanPort(8088, grantAccess: true), isFalse);
+    final current = (await store.read()).valueOrNull!;
+    expect(current.allowLan, isFalse);
+    expect(current.mixedPort, 4433);
+  });
+
   test('concurrent changes are applied in order to the latest document',
       () async {
     await Future.wait([

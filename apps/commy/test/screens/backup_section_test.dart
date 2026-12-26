@@ -77,6 +77,7 @@ void main() {
   Uint8List backupFile({
     List<String> ruleSets = const <String>[],
     bool blockAds = false,
+    bool shareLan = false,
     String filePassword = password,
   }) {
     final snapshot = BackupSnapshot(
@@ -95,7 +96,7 @@ void main() {
           ),
         ],
       ),
-      settings: const AppSettings(autoConnect: true),
+      settings: AppSettings(autoConnect: true, allowLan: shareLan),
       selectedNodeId: restoredServer.id,
       ruleSets: ruleSets,
     );
@@ -279,15 +280,22 @@ void main() {
       expect(harness.nodeRepository.nodes, const <ProxyNode>[oldServer]);
     });
 
-    testWidgets('saying no to the question changes nothing', (tester) async {
+    testWidgets('previews LAN access and honours a cancelled restore',
+        (tester) async {
       await pump(tester);
-      harness.backupFiles.toPick = backupFile();
+      harness.backupFiles.toPick = backupFile(shareLan: true);
 
       await tester.tap(find.text(t.settings.backup.restore));
       await tester.pumpAndSettle();
       await tester.enterText(field(0), password);
       await tester.tap(find.text(t.settings.backup.password.open));
       await tester.pumpAndSettle();
+      expect(
+        find.textContaining(
+          t.settings.connection.lanRestore(port: AppSettings.defaultMixedPort),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(find.text(t.settings.backup.restoreConfirm.cancel));
       await tester.pumpAndSettle();
 

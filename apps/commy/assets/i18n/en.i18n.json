@@ -510,7 +510,17 @@
       "resetFailed": "Could not reset the identifier"
     },
     "connection": {
-      "lanActive": "Port $port is open without a password. Use only on a trusted network.",
+      "lanPort": "HTTP and SOCKS5 port",
+      "lanEdit": "Change port",
+      "lanExplain": "Other devices on the network can use your proxy without a password. Sharing stays on when you change networks.",
+      "lanHint": "Use this phone’s local IP address and this port on the other device.",
+      "lanGrant": "Allow access",
+      "lanInvalid": "Enter a port from 1 to 65535.",
+      "lanSaveFailed": "Couldn’t save the port. Try again.",
+      "lanNotice": "Devices on the network can use your proxy on port $port without a password.",
+      "lanStop": "Stop sharing",
+      "lanRestore": "This backup enables proxy sharing on port $port without a password.",
+      "lanActive": "While connected, port $port is open without a password. Use only on a trusted network.",
       "title": "Connection",
       "autoConnect": "Auto connect",
       "autoConnectHint": "When the app starts",
