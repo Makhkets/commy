@@ -26,7 +26,6 @@ set -uo pipefail
 
 readonly REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly CORE_DIR="${REPO_ROOT}/core"
-readonly WORK="${TMPDIR:-/tmp}/commy-xhttp-interop.$$"
 readonly UUID="4f6a3b2c-9d1e-4c5a-8b7f-0123456789ab"
 # A throwaway x25519 pair for REALITY, good for 127.0.0.1 and nothing else.
 readonly REALITY_PRIVATE="OM6hs0J8f634S9InrMZ1IHVgiqRD4vtOM48EkKZFPW0"
@@ -48,7 +47,8 @@ for tool in go python3 curl openssl; do
   command -v "${tool}" >/dev/null 2>&1 || die "${tool} is not on PATH."
 done
 
-mkdir -p "${WORK}"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/commy-xhttp-interop.XXXXXXXX")" || die "could not create workspace."
+readonly WORK
 pids=()
 stop_all() {
   local pid
@@ -209,7 +209,7 @@ JSON
   fi
   if [[ "${security}" == reality ]]; then
     # What REALITY borrows its handshake from: any TLS 1.3 server will do.
-    openssl s_server -accept "${DECOY_PORT}" -cert "${WORK}/cert.pem" -key "${WORK}/key.pem" \
+    openssl s_server -accept "127.0.0.1:${DECOY_PORT}" -cert "${WORK}/cert.pem" -key "${WORK}/key.pem" \
       -tls1_3 -www -quiet >/dev/null 2>&1 & pids+=($!)
   fi
   "${XRAY_BIN}" run -c "${WORK}/server.json" > "${WORK}/server.log" 2>&1 & pids+=($!)
@@ -218,20 +218,22 @@ JSON
   # Wait for the target instead of guessing how long a loaded machine needs.
   local want="" _
   for _ in $(seq 1 60); do
-    want="$(curl -s --max-time 2 "http://127.0.0.1:${TARGET_PORT}/digest")"
+    want="$(curl -q -fs --noproxy '*' --max-time 2 "http://127.0.0.1:${TARGET_PORT}/digest")"
     [[ ${#want} -eq 64 ]] && break
     sleep 0.5
   done
   sleep 1.5
 
+  # Ignore curlrc and NO_PROXY. Both the SOCKS client and the target are on
+  # loopback; a common NO_PROXY=127.0.0.1 silently bypasses the whole test.
   local proxy="socks5h://127.0.0.1:${CLIENT_PORT}" got="" sent="" attempt
   # Three attempts: against a REALITY server older than Xray 25.5 the first
   # handshake is expected to fail and switch the ClientHello (ADR-0011).
   for attempt in 1 2 3; do
-    got="$(curl -s --max-time 60 -x "${proxy}" "http://127.0.0.1:${TARGET_PORT}/blob" | sha256sum | cut -d' ' -f1)"
+    got="$(curl -q -fs --noproxy '' --max-time 60 -x "${proxy}" "http://127.0.0.1:${TARGET_PORT}/blob" | sha256sum | cut -d' ' -f1)"
     [[ "${got}" == "${want}" ]] && break
   done
-  sent="$(curl -s --max-time 60 -x "${proxy}" -T "${WORK}/upload.bin" "http://127.0.0.1:${TARGET_PORT}/put")"
+  sent="$(curl -q -fs --noproxy '' --max-time 60 -x "${proxy}" -T "${WORK}/upload.bin" "http://127.0.0.1:${TARGET_PORT}/put")"
 
   local how door_ok=1 door_down=0 door_up=0 door_via=0 door_edge=0
   how="$(grep -ao 'mode [a-z-]*, HTTP/[0-9.]*\(, download over HTTP/[0-9.]*\)\?' "${WORK}/client.log" | sort -u | tr '\n' ' ')"
@@ -247,11 +249,12 @@ JSON
       (( ${door_via:-0} > 0 && ${door_edge:-0} > 0 )) || door_ok=0
     fi
   fi
-  if [[ ${#want} -eq 64 && "${got}" == "${want}" && "${sent}" == "${UPLOAD_DIGEST}" && ${door_ok} -eq 1 ]]; then
+  if [[ -n "${how}" && ${#want} -eq 64 && "${got}" == "${want}" && "${sent}" == "${UPLOAD_DIGEST}" && ${door_ok} -eq 1 ]]; then
     printf '\033[32mPASS\033[0m  %-28s %s(attempt %s)\n' "${name}" "${how}" "${attempt}"
     passed=$((passed + 1))
   else
     printf '\033[31mFAIL\033[0m  %-28s %s\n' "${name}" "${how}"
+    [[ -n "${how}" ]] || echo "      client never logged an XHTTP session"
     [[ "${got}" == "${want}" ]] || echo "      download: want ${want:-<target never came up>} got ${got}"
     [[ "${sent}" == "${UPLOAD_DIGEST}" ]] || echo "      upload:   want ${UPLOAD_DIGEST} got ${sent}"
     [[ ${door_ok} -eq 1 ]] || echo "      second door: ${door_down} bytes down, ${door_up} up, marks ${door_via}/${door_edge}; want the download, no upload, and the route's own dressing"
