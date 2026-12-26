@@ -18,6 +18,7 @@ internal data class StatusEvent(
     val since: Long? = null,
     val reason: String? = null,
     val code: String? = null,
+    val listener: LocalListener? = null,
 ) {
 
     fun toJson(blocking: Boolean = false): String = JSONObject().apply {
@@ -29,6 +30,10 @@ internal data class StatusEvent(
         // which is exactly what we want: the protocol treats an absent optional
         // field as null, so there is nothing to spell out.
         put(Wire.Keys.SINCE, since)
+        listener?.let {
+            put(Wire.Keys.MIXED_PORT, it.port)
+            put(Wire.Keys.ALLOW_LAN, it.shared)
+        }
         put(Wire.Keys.REASON, reason)
         put(Wire.Keys.CODE, code)
     }.toString()
@@ -38,8 +43,8 @@ internal data class StatusEvent(
         val STARTING = StatusEvent(Wire.States.STARTING)
         val STOPPING = StatusEvent(Wire.States.STOPPING)
 
-        fun connected(since: Long): StatusEvent =
-            StatusEvent(Wire.States.CONNECTED, since = since)
+        fun connected(since: Long, listener: LocalListener? = null): StatusEvent =
+            StatusEvent(Wire.States.CONNECTED, since = since, listener = listener)
 
         /**
          * The tunnel is down because something went wrong.

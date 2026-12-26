@@ -166,23 +166,23 @@ class CoreSnapshotsTest {
 
     @Test
     fun `the log threshold is the level the config names`() {
-        assertEquals(4, CoreSnapshots.logThreshold("""{"log":{"level":"info"}}"""))
-        assertEquals(3, CoreSnapshots.logThreshold("""{"log":{"level":"warning"}}"""))
-        assertEquals(2, CoreSnapshots.logThreshold("""{"log":{"level":"error"}}"""))
+        assertEquals(4, CoreSnapshots.options("""{"log":{"level":"info"}}""").logThreshold)
+        assertEquals(3, CoreSnapshots.options("""{"log":{"level":"warning"}}""").logThreshold)
+        assertEquals(2, CoreSnapshots.options("""{"log":{"level":"error"}}""").logThreshold)
     }
 
     @Test
     fun `a disabled log lets nothing through`() {
         assertEquals(
             CoreSnapshots.LOG_NONE,
-            CoreSnapshots.logThreshold("""{"log":{"disabled":true,"level":"info"}}"""),
+            CoreSnapshots.options("""{"log":{"disabled":true,"level":"info"}}""").logThreshold,
         )
     }
 
     @Test
     fun `no level, or no log at all, is trace, as in sing-box`() {
-        assertEquals(6, CoreSnapshots.logThreshold("""{"log":{}}"""))
-        assertEquals(6, CoreSnapshots.logThreshold("""{"outbounds":[]}"""))
-        assertEquals(6, CoreSnapshots.logThreshold("not json"))
+        assertEquals(6, CoreSnapshots.options("""{"log":{}}""").logThreshold)
+        assertEquals(6, CoreSnapshots.options("""{"outbounds":[]}""").logThreshold)
+        assertEquals(6, CoreSnapshots.options("not json").logThreshold)
     }
 }

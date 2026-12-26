@@ -12,6 +12,7 @@ class LanAccessSheet extends StatefulWidget {
   const LanAccessSheet({
     required this.port,
     required this.grantAccess,
+    required this.canShare,
     required this.onSave,
     super.key,
   });
@@ -21,6 +22,9 @@ class LanAccessSheet extends StatefulWidget {
 
   /// Whether this action also enables access from other devices.
   final bool grantAccess;
+
+  /// Checks local permission and conflicts before changing any setting.
+  final Future<bool> Function(int port) canShare;
 
   /// Saves the port and returns false to keep the draft open on failure.
   final Future<bool> Function(int port) onSave;
@@ -39,6 +43,7 @@ class LanAccessSheet extends StatefulWidget {
       builder: (_) => LanAccessSheet(
         port: settings.mixedPort,
         grantAccess: grant,
+        canShare: controller.canSharePort,
         onSave: (port) => controller.saveLanPort(port, grantAccess: grant),
       ),
     );
@@ -48,7 +53,7 @@ class LanAccessSheet extends StatefulWidget {
   State<LanAccessSheet> createState() => _LanAccessSheetState();
 }
 
-enum _Problem { invalid, storage }
+enum _Problem { invalid, unavailable, storage }
 
 class _LanAccessSheetState extends State<LanAccessSheet> {
   late final _value = TextEditingController(text: widget.port.toString());
@@ -75,6 +80,15 @@ class _LanAccessSheetState extends State<LanAccessSheet> {
       _saving = true;
       _problem = null;
     });
+    final available = await widget.canShare(port);
+    if (!mounted || ModalRoute.of(context)?.isActive == false) return;
+    if (!available) {
+      setState(() {
+        _saving = false;
+        _problem = _Problem.unavailable;
+      });
+      return;
+    }
     final saved = await widget.onSave(port);
     if (!mounted) return;
     if (saved) {
@@ -112,6 +126,7 @@ class _LanAccessSheetState extends State<LanAccessSheet> {
             helperText: labels.lanHint,
             errorText: switch (_problem) {
               _Problem.invalid => labels.lanInvalid,
+              _Problem.unavailable => labels.lanUnavailable,
               _Problem.storage => labels.lanSaveFailed,
               null => null,
             },

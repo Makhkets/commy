@@ -1,4 +1,5 @@
 import 'package:commy/src/di/use_case_providers.dart';
+import 'package:commy/src/state/core_status_provider.dart';
 import 'package:commy/src/state/library_providers.dart';
 import 'package:commy_config/commy_config.dart';
 import 'package:commy_domain/commy_domain.dart';
@@ -15,10 +16,16 @@ void main() {
   Future<ProviderContainer> scope(
     AppSettings settings, {
     LocalProxyAuth? authentication = credentials,
+    TunnelStatus? status,
   }) async {
     final harness = CommyTestHarness(settings: settings);
     final container = ProviderContainer(
       overrides: harness.overrides(
+        status: status ??
+            TunnelStatus.connected(
+              since: CommyTestHarness.now,
+              listener: (port: settings.mixedPort, shared: settings.allowLan),
+            ),
         extra: [
           localProxyAuthProvider.overrideWith((ref) async => authentication),
         ],
@@ -28,6 +35,9 @@ void main() {
       container.dispose();
       await harness.dispose();
     });
+    final core = container.listen(coreStatusProvider, (_, __) {});
+    addTearDown(core.close);
+    await container.read(coreStatusProvider.future);
     final settingsListener = container.listen(settingsProvider, (_, __) {});
     final authListener = container.listen(localProxyAuthProvider, (_, __) {});
     addTearDown(settingsListener.close);
@@ -45,6 +55,25 @@ void main() {
     expect(proxy?.username, credentials.username);
     expect(proxy?.password, credentials.password);
     expect(proxy.toString(), isNot(contains(credentials.password)));
+  });
+
+  test('a stale, mismatched or absent listener cannot receive credentials',
+      () async {
+    for (final status in [
+      const TunnelStatus.idle(),
+      TunnelStatus.connected(since: CommyTestHarness.now),
+      TunnelStatus.connected(
+        since: CommyTestHarness.now,
+        listener: (port: 2080, shared: false),
+      ),
+      TunnelStatus.connected(
+        since: CommyTestHarness.now,
+        listener: (port: 7443, shared: true),
+      ),
+    ]) {
+      final container = await scope(active, status: status);
+      expect(container.read(ipCheckProxyProvider), isNull);
+    }
   });
 
   test('an unavailable keystore prevents a private lookup', () async {

@@ -9,6 +9,44 @@ import 'package:flutter_test/flutter_test.dart';
 /// against invented shapes proves that the codec agrees with the test author.
 void main() {
   group('TunnelStatusCodec', () {
+    test('only live states carry a complete local listener', () {
+      final since = DateTime(2026, 12, 26);
+      for (final shared in [false, true]) {
+        final listener = (port: 8899, shared: shared);
+        for (final state in [
+          TunnelStatus.connected(since: since, listener: listener),
+          TunnelStatus.checking(since: since, listener: listener),
+        ]) {
+          final encoded = TunnelStatusCodec.encode(state);
+          expect(encoded['mixedPort'], listener.port);
+          expect(encoded['allowLan'], shared);
+          expect(TunnelStatusCodec.decode(encoded), state);
+          expect(TunnelStatusCodec.decode(encoded).listener, listener);
+          for (final bad in <String, Object?>{
+            'mixedPort': 0,
+            'allowLan': 'true',
+            'state': 'idle',
+          }.entries) {
+            final malformed = {...encoded, bad.key: bad.value};
+            expect(TunnelStatusCodec.decode(malformed).listener, isNull);
+          }
+          expect(
+            TunnelStatusCodec.decode({...encoded}..remove('allowLan')).listener,
+            isNull,
+          );
+        }
+      }
+      expect(
+        TunnelStatus.connected(since: since),
+        isNot(
+          TunnelStatus.connected(
+            since: since,
+            listener: (port: 8899, shared: true),
+          ),
+        ),
+      );
+    });
+
     test('reads the connected event from the protocol document', () {
       const raw = '{"state":"connected","since":1754280000000,'
           '"nodeId":null,"reason":null,"code":null}';

@@ -36,6 +36,24 @@ class SystemSettings {
   /// platform which never answers cannot hold a subscription refresh.
   static const Duration answerWithin = Duration(seconds: 2);
 
+  /// Checks the local port without opening a listening socket. A missing
+  /// answer cannot grant access on Android.
+  Future<bool> canSharePort(int port) async {
+    if (!AppSettings.isValidMixedPort(port)) return false;
+    try {
+      final result = await _channel
+          .invokeMethod<Object?>(WireMethods.canSharePort, port)
+          .timeout(answerWithin);
+      return result == true;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    } on TimeoutException {
+      return false;
+    }
+  }
+
   /// Opens the system VPN settings screen.
   ///
   /// Returns `false` when the platform has no such screen — every desktop, and

@@ -19,6 +19,7 @@ import 'package:commy/src/di/infrastructure_providers.dart';
 import 'package:commy/src/di/repository_providers.dart';
 import 'package:commy/src/di/use_case_providers.dart';
 import 'package:commy/src/state/app_visibility.dart';
+import 'package:commy/src/state/core_status_provider.dart';
 import 'package:commy/src/state/library_providers.dart';
 import 'package:commy/src/state/settings_editor.dart';
 import 'package:commy_config/commy_config.dart';
@@ -26,13 +27,10 @@ import 'package:commy_domain/commy_domain.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+export 'package:commy/src/state/core_status_provider.dart';
+
 /// The tag the log lines from this file carry.
 const String _tag = 'tunnel';
-
-/// Live status straight from the core.
-final coreStatusProvider = StreamProvider<TunnelStatus>((ref) {
-  return ref.watch(coreClientProvider).status;
-});
 
 /// The manual destination shown beside the connect button.
 ///
@@ -334,6 +332,7 @@ final tunnelStatusProvider = Provider<TunnelStatus>((ref) {
     return TunnelStatus.checking(
       since: reported.since,
       nodeId: reported.nodeId,
+      listener: reported.listener,
     );
   }
   return reported;

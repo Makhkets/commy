@@ -183,8 +183,16 @@ internal object CoreSnapshots {
     /** The app's default level, `info`, for before a config is known. */
     const val LOG_INFO = 4
 
+    /** Only the log threshold and listener survive this parse. */
+    data class Options(val logThreshold: Int, val listener: LocalListener?)
+
+    fun options(config: String): Options {
+        val document = runCatching { JSONObject(config) }.getOrNull()
+        return Options(logThreshold(document?.optJSONObject("log")), LocalListener.fromConfig(document))
+    }
+
     /**
-     * The most verbose level [config] asks for, numbered like [logLevelName].
+     * The most verbose level [log] asks for, numbered like [logLevelName].
      *
      * The core does not apply it to us. libbox hands its platform writer every
      * line at every level (`log/observable.go`, v1.13.16) and leaves the choice
@@ -196,9 +204,8 @@ internal object CoreSnapshots {
      * from there: the same rules as `log.New` — off when disabled, the named
      * level when there is one, trace when there is none.
      */
-    fun logThreshold(config: String): Int {
-        val log = runCatching { JSONObject(config).optJSONObject("log") }.getOrNull()
-            ?: return LEVEL_TRACE
+    private fun logThreshold(log: JSONObject?): Int {
+        if (log == null) return LEVEL_TRACE
         if (log.optBoolean("disabled")) {
             return LOG_NONE
         }

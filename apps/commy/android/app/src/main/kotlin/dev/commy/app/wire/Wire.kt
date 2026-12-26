@@ -97,6 +97,7 @@ internal object Wire {
         const val DEVICE_INFO = "deviceInfo"
         const val PROBE_OUTBOUNDS = "probeOutbounds"
         const val PING = "ping"
+        const val CAN_SHARE_PORT = "canSharePort"
     }
 
     /** JSON field names. Matches `WireKeys`. */
@@ -121,6 +122,8 @@ internal object Wire {
         const val BLOCKING = "blocking"
         const val SINCE = "since"
         const val NODE_ID = "nodeId"
+        const val MIXED_PORT = "mixedPort"
+        const val ALLOW_LAN = "allowLan"
         const val REASON = "reason"
         const val CODE = "code"
 

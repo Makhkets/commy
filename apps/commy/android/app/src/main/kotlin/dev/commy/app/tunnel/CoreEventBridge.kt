@@ -117,9 +117,9 @@ internal class CoreEventBridge(
         }
     }
 
-    /** Reads the log level out of the config the core is about to run. */
-    fun useConfig(config: String) {
-        logThreshold = CoreSnapshots.logThreshold(config)
+    /** Applies the log level of the config the core is about to run. */
+    fun useConfig(options: CoreSnapshots.Options) {
+        logThreshold = options.logThreshold
     }
 
     fun close() {

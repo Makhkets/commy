@@ -650,6 +650,31 @@ void main() {
     expect(find.text(labels.lanGrant), findsNothing);
   });
 
+  testWidgets('an unavailable port keeps the open listener unchanged',
+      (tester) async {
+    await pumpScreen(
+      tester,
+      settings: const AppSettings(allowLan: true, mixedPort: 8899),
+    );
+    final labels = t.settings.connection;
+    await tester.tap(find.text(labels.lanPort));
+    await tester.pumpAndSettle();
+    system.unavailable = 81;
+    final input = find.byType(CommyTextField);
+    await tester.enterText(input, '81');
+    await tester.tap(find.text(t.common.save));
+    await tester.pumpAndSettle();
+    expect(system.portChecks, [81]);
+    expect(find.text(labels.lanUnavailable), findsOneWidget);
+    expect((await stored()).mixedPort, 8899);
+    expect((await stored()).allowLan, isTrue);
+    await tester.enterText(input, '8080');
+    await tester.tap(find.text(t.common.save));
+    await tester.pumpAndSettle();
+    expect(system.portChecks, [81, 8080]);
+    expect((await stored()).mixedPort, 8080);
+  });
+
   testWidgets('cancelling LAN access discards a new port', (tester) async {
     await pumpScreen(tester);
     final labels = t.settings.connection;
@@ -660,6 +685,7 @@ void main() {
     await tester.pumpAndSettle();
     expect((await stored()).allowLan, isFalse);
     expect((await stored()).mixedPort, AppSettings.defaultMixedPort);
+    expect(system.portChecks, isEmpty);
     expect(find.text(labels.lanGrant), findsNothing);
   });
 
@@ -1048,6 +1074,14 @@ class _RecordingSystemSettings extends SystemSettings {
   final bool hasVpnSettings;
 
   int vpnSettingsOpened = 0;
+  int? unavailable;
+  final List<int> portChecks = [];
+
+  @override
+  Future<bool> canSharePort(int port) async {
+    portChecks.add(port);
+    return port != unavailable;
+  }
 
   final List<bool> startOnBootCalls = <bool>[];
 

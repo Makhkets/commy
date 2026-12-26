@@ -24,6 +24,12 @@ abstract final class TunnelStatusCodec {
       orElse: WireStates.idle,
     );
     final isBlocking = json[WireKeys.blocking] == true;
+    final port = json[WireKeys.mixedPort];
+    final shared = json[WireKeys.allowLan];
+    final listener =
+        port is int && AppSettings.isValidMixedPort(port) && shared is bool
+            ? (port: port, shared: shared)
+            : null;
     final nodeId = WireJson.stringOrNull(json, WireKeys.nodeId);
     final since = WireJson.epochMillisOrNull(json, WireKeys.since) ??
         fallbackSince ??
@@ -35,9 +41,17 @@ abstract final class TunnelStatusCodec {
       case WireStates.starting:
         return const TunnelStatus.starting();
       case WireStates.connected:
-        return TunnelStatus.connected(since: since, nodeId: nodeId);
+        return TunnelStatus.connected(
+          since: since,
+          nodeId: nodeId,
+          listener: listener,
+        );
       case WireStates.checking:
-        return TunnelStatus.checking(since: since, nodeId: nodeId);
+        return TunnelStatus.checking(
+          since: since,
+          nodeId: nodeId,
+          listener: listener,
+        );
       case WireStates.stopping:
         return const TunnelStatus.stopping();
       case WireStates.error:
@@ -63,11 +77,19 @@ abstract final class TunnelStatusCodec {
             WireKeys.state: WireStates.connected,
             WireKeys.since: since.toUtc().millisecondsSinceEpoch,
             WireKeys.nodeId: nodeId,
+            if (status.listener case final listener?) ...{
+              WireKeys.mixedPort: listener.port,
+              WireKeys.allowLan: listener.shared,
+            },
           },
         TunnelChecking(:final since, :final nodeId) => <String, Object?>{
             WireKeys.state: WireStates.checking,
             WireKeys.since: since.toUtc().millisecondsSinceEpoch,
             WireKeys.nodeId: nodeId,
+            if (status.listener case final listener?) ...{
+              WireKeys.mixedPort: listener.port,
+              WireKeys.allowLan: listener.shared,
+            },
           },
         TunnelStopping() => <String, Object?>{
             WireKeys.state: WireStates.stopping,

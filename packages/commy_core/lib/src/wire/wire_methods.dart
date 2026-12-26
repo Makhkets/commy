@@ -36,6 +36,9 @@ abstract final class WireMethods {
   /// Reports the sing-box version string. Not part of the domain port.
   static const String version = 'version';
 
+  /// Asks the OS whether the selected local TCP port can be bound.
+  static const String canSharePort = 'canSharePort';
+
   /// Opens the system VPN settings screen. No argument, no result.
   ///
   /// Not a tunnel command. It exists because the only kill switch on Android

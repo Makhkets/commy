@@ -101,19 +101,36 @@ void main() {
       status: TunnelStatus.connected(
         since: CommyTestHarness.now,
         nodeId: amsterdam.id,
+        listener: (port: 8899, shared: true),
       ),
     );
     final labels = t.settings.connection;
-    final notice = labels.lanNotice(port: AppSettings.defaultMixedPort);
+    // The listener has not switched to the stored port yet.
+    final notice = labels.lanNotice(port: 8899);
     expect(find.text(notice), findsOneWidget);
     await tester.tap(find.text(labels.lanStop));
     await settle(tester);
     expect(find.text(notice), findsNothing);
     expect(find.text(labels.lanStop), findsNothing);
+    expect(find.text(labels.lanClosing(port: 8899)), findsOneWidget);
     expect(
       (await harness.settingsRepository.read()).valueOrNull!.allowLan,
       isFalse,
     );
+  });
+
+  testWidgets('a pending setting cannot advertise a private listener',
+      (tester) async {
+    await pumpLibrary(
+      tester,
+      shareLan: true,
+      status: TunnelStatus.connected(
+        since: CommyTestHarness.now,
+        nodeId: amsterdam.id,
+        listener: (port: 2080, shared: false),
+      ),
+    );
+    expect(find.text(t.settings.connection.lanStop), findsNothing);
   });
 
   testWidgets('an inactive tunnel does not advertise an open port',

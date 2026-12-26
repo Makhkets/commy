@@ -11,6 +11,7 @@ import dev.commy.app.tunnel.AppLanguage
 import dev.commy.app.tunnel.BootReceiver
 import dev.commy.app.tunnel.CoreSetup
 import dev.commy.app.tunnel.LiveProbe
+import dev.commy.app.tunnel.LocalListener
 import dev.commy.app.tunnel.RuleSetCandidate
 import dev.commy.app.tunnel.ServerProbes
 import dev.commy.app.tunnel.TunnelController
@@ -27,8 +28,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * The methods of `dev.commy.app/core`: seven for the tunnel, four for the
- * system, two for timing servers.
+ * Tunnel, system and measurement methods on `dev.commy.app/core`.
  *
  * Every branch answers exactly once, with `success` or with `error`. A silent
  * path here is a button that does nothing and a future waiting forever, which
@@ -95,6 +95,11 @@ internal class CoreMethodHandler(
                 tag = request.getString(Wire.Keys.TAG),
             )
             null
+        }
+
+        Wire.Methods.CAN_SHARE_PORT -> withContext(Dispatchers.IO) {
+            val port = call.arguments as? Int ?: return@withContext false
+            LocalListener.available(LocalListener(port, shared = true), TunnelController.localListener)
         }
 
         Wire.Methods.CHECK_RULE_SET -> withContext(Dispatchers.IO) {
@@ -319,6 +324,7 @@ internal class CoreMethodHandler(
             Wire.Methods.RELOAD,
             Wire.Methods.SELECT,
             Wire.Methods.CHECK_RULE_SET,
+            Wire.Methods.CAN_SHARE_PORT,
             Wire.Methods.CLOSE_CONNECTION,
             Wire.Methods.URL_TEST,
             Wire.Methods.PROXIES,

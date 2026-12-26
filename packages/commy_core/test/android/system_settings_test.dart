@@ -26,6 +26,38 @@ void main() {
 
   tearDown(() => messenger.setMockMethodCallHandler(method, null));
 
+  group('canSharePort', () {
+    const system = SystemSettings();
+
+    test('requires an explicit confirmation for the selected port', () async {
+      messenger.setMockMethodCallHandler(method, (call) async {
+        calls.add(call);
+        return call.arguments == 8899;
+      });
+      expect(await system.canSharePort(0), isFalse);
+      expect(await system.canSharePort(65536), isFalse);
+      expect(calls, isEmpty);
+      expect(await system.canSharePort(8899), isTrue);
+      expect(calls.single.method, WireMethods.canSharePort);
+      expect(calls.single.arguments, 8899);
+      expect(await system.canSharePort(8088), isFalse);
+    });
+
+    test('a missing, malformed or failed answer cannot enable sharing',
+        () async {
+      expect(await system.canSharePort(2080), isFalse);
+      messenger.setMockMethodCallHandler(method, (_) async => 'true');
+      expect(await system.canSharePort(2080), isFalse);
+      messenger.setMockMethodCallHandler(
+        method,
+        (_) async => throw PlatformException(code: 'unavailable'),
+      );
+      expect(await system.canSharePort(2080), isFalse);
+      messenger.setMockMethodCallHandler(method, null);
+      expect(await system.canSharePort(2080), isFalse);
+    });
+  });
+
   group('setStartOnBoot', () {
     test('sends the flag as a bare boolean', () async {
       final ok = await const SystemSettings().setStartOnBoot(enabled: true);
@@ -98,8 +130,7 @@ void main() {
   });
 
   group('ping', () {
-    test('sends the host and the deadline, and reads the echo back',
-        () async {
+    test('sends the host and the deadline, and reads the echo back', () async {
       messenger.setMockMethodCallHandler(method, (call) async {
         calls.add(call);
         return '{"delayMs":38}';
@@ -118,8 +149,7 @@ void main() {
       );
     });
 
-    test('no echo is null, and so is a platform without the method',
-        () async {
+    test('no echo is null, and so is a platform without the method', () async {
       messenger.setMockMethodCallHandler(
         method,
         (call) async => '{"delayMs":null}',

@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -147,6 +148,15 @@ internal object TunnelController {
 
     /** Same wall-clock start as the app's uptime, for the notification timer. */
     val connectedSince: Long? get() = statusState.value.since
+
+    /** Published only after libbox accepted and started the listener. */
+    val localListener: LocalListener? get() = statusState.value.listener
+
+    fun onReloaded(listener: LocalListener?) {
+        statusState.update { previous ->
+            if (previous.state == Wire.States.CONNECTED) previous.copy(listener = listener) else previous
+        }
+    }
 
     // ── called from the method channel ────────────────────────────────────
 
@@ -340,8 +350,8 @@ internal object TunnelController {
         config
     }
 
-    fun onStarted(since: Long) {
-        statusState.value = StatusEvent.connected(since)
+    fun onStarted(since: Long, listener: LocalListener?) {
+        statusState.value = StatusEvent.connected(since, listener)
         synchronized(lock) {
             startGate?.complete(Unit)
             startGate = null

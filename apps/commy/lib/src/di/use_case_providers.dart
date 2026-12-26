@@ -8,6 +8,7 @@ library;
 import 'package:commy/src/config/selector_config_generator.dart';
 import 'package:commy/src/di/infrastructure_providers.dart';
 import 'package:commy/src/di/repository_providers.dart';
+import 'package:commy/src/state/core_status_provider.dart';
 import 'package:commy/src/state/library_providers.dart';
 import 'package:commy_config/commy_config.dart';
 import 'package:commy_data/commy_data.dart';
@@ -305,7 +306,15 @@ final ipCheckProxyProvider = Provider<ProxyEndpoint?>((ref) {
   if (endpoint == null || port == null || !AppSettings.isValidMixedPort(port)) {
     return null;
   }
-  if (shared ?? false) return ProxyEndpoint.loopback(port);
+  // During a reload the stored port may point to a different application.
+  // Never send a request or loopback credentials until the core confirms it.
+  final listener = ref.watch(
+    coreStatusProvider.select((data) => data.asData?.value.listener),
+  );
+  if (listener == null || listener.port != port || listener.shared != shared) {
+    return null;
+  }
+  if (listener.shared) return ProxyEndpoint.loopback(port);
   final auth = ref.watch(localProxyAuthProvider).asData?.value;
   if (auth == null) return null;
   return ProxyEndpoint.loopback(

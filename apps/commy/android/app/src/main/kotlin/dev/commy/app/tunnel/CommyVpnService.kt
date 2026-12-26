@@ -309,9 +309,18 @@ class CommyVpnService : VpnService(), CommandServerHandler {
             // while the app went on saying Connected over a dead tunnel.
             runCatching { Libbox.checkConfig(config) }
                 .getOrElse { throw WireException.from(Wire.Errors.CONFIG_INVALID, it) }
-            bridge?.useConfig(config)
+            val options = CoreSnapshots.options(config)
+            // A valid document can still name a port another app has taken.
+            // Check before startOrReloadService closes the working instance.
+            options.listener?.let { listener ->
+                if (!LocalListener.available(listener, TunnelController.localListener)) {
+                    throw WireException(Wire.Errors.CONFIG_INVALID, "Local proxy port is unavailable")
+                }
+            }
+            bridge?.useConfig(options)
             runCatching { server.startOrReloadService(config, noOverrides()) }
                 .getOrElse { throw WireException.from(Wire.Errors.CONFIG_INVALID, it) }
+            TunnelController.onReloaded(options.listener)
         }
     }
 
@@ -409,7 +418,8 @@ class CommyVpnService : VpnService(), CommandServerHandler {
             doze.attach(server)
 
             val events = CoreEventBridge(scope, ::onCoreLost, ::onTraffic)
-            events.useConfig(config)
+            val options = CoreSnapshots.options(config)
+            events.useConfig(options)
             events.start()
             bridge = events
 
@@ -434,7 +444,7 @@ class CommyVpnService : VpnService(), CommandServerHandler {
             // clock reading is only a fallback. Either way it is recorded once
             // — the on-screen uptime hangs off it and must not jump.
             val since = events.startedAtMillis() ?: System.currentTimeMillis()
-            TunnelController.onStarted(since)
+            TunnelController.onStarted(since, options.listener)
             notifications.update(Wire.States.CONNECTED, 0, 0)
             notifications.clearPrompt()
         } catch (error: Throwable) {

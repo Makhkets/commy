@@ -255,6 +255,7 @@ void main() {
     status: TunnelStatus.connected(
       since: CommyTestHarness.now.subtract(const Duration(minutes: 42)),
       nodeId: 'sub-1-1',
+      listener: (port: 8088, shared: true),
     ),
     extra: <Override>[liveTraffic],
   );
@@ -781,6 +782,7 @@ void main() {
           child: LanAccessSheet(
             port: AppSettings.defaultMixedPort,
             grantAccess: true,
+            canShare: (_) async => true,
             onSave: (_) async => true,
           ),
         ),

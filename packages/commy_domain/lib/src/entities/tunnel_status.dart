@@ -1,4 +1,5 @@
 import 'package:commy_domain/src/core/failure.dart';
+import 'package:commy_domain/src/entities/local_proxy_listener.dart';
 
 /// State of the tunnel, as a closed set of six.
 ///
@@ -23,12 +24,14 @@ sealed class TunnelStatus {
   const factory TunnelStatus.connected({
     required DateTime since,
     String? nodeId,
+    LocalProxyListener? listener,
   }) = TunnelConnected;
 
   /// The tunnel is up and reachability is being probed.
   const factory TunnelStatus.checking({
     required DateTime since,
     String? nodeId,
+    LocalProxyListener? listener,
   }) = TunnelChecking;
 
   /// The core was asked to stop and has not finished yet.
@@ -44,6 +47,9 @@ sealed class TunnelStatus {
   ///
   /// The absence of this signal says nothing about other system protections.
   bool get isBlocking => false;
+
+  /// The active listener, independent of pending or rejected settings.
+  LocalProxyListener? get listener => null;
 }
 
 /// The proxy is off. The button says "connect".
@@ -85,7 +91,7 @@ final class TunnelStarting extends TunnelStatus {
 /// The tunnel is up and reachability has been confirmed.
 final class TunnelConnected extends TunnelStatus {
   /// Creates the state, connected [since] through node [nodeId].
-  const TunnelConnected({required this.since, this.nodeId});
+  const TunnelConnected({required this.since, this.nodeId, this.listener});
 
   /// When the tunnel came up. Drives the on-screen timer.
   final DateTime since;
@@ -94,14 +100,18 @@ final class TunnelConnected extends TunnelStatus {
   final String? nodeId;
 
   @override
+  final LocalProxyListener? listener;
+
+  @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is TunnelConnected &&
           other.since == since &&
-          other.nodeId == nodeId;
+          other.nodeId == nodeId &&
+          other.listener == listener;
 
   @override
-  int get hashCode => Object.hash(runtimeType, since, nodeId);
+  int get hashCode => Object.hash(runtimeType, since, nodeId, listener);
 
   @override
   String toString() => 'TunnelConnected($since, $nodeId)';
@@ -110,7 +120,7 @@ final class TunnelConnected extends TunnelStatus {
 /// The tunnel is up; the first reachability probe has not answered yet.
 final class TunnelChecking extends TunnelStatus {
   /// Creates the state, connected [since] through node [nodeId].
-  const TunnelChecking({required this.since, this.nodeId});
+  const TunnelChecking({required this.since, this.nodeId, this.listener});
 
   /// When the tunnel came up. The timer keeps running during the check.
   final DateTime since;
@@ -119,12 +129,18 @@ final class TunnelChecking extends TunnelStatus {
   final String? nodeId;
 
   @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is TunnelChecking && other.since == since && other.nodeId == nodeId;
+  final LocalProxyListener? listener;
 
   @override
-  int get hashCode => Object.hash(runtimeType, since, nodeId);
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TunnelChecking &&
+          other.since == since &&
+          other.nodeId == nodeId &&
+          other.listener == listener;
+
+  @override
+  int get hashCode => Object.hash(runtimeType, since, nodeId, listener);
 
   @override
   String toString() => 'TunnelChecking($since, $nodeId)';

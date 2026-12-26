@@ -175,6 +175,10 @@ class SettingsController extends Notifier<CommyFailure?> {
     await _update((current) => current.copyWith(failover: enabled));
   }
 
+  /// Checks the selected port before a grant or edit reaches the store.
+  Future<bool> canSharePort(int port) =>
+      ref.read(systemSettingsProvider).canSharePort(port);
+
   /// Stops sharing without discarding the user's port.
   Future<void> disableLan() async {
     await _update((current) => current.copyWith(allowLan: false));

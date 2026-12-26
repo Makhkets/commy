@@ -52,6 +52,12 @@ abstract final class WireKeys {
   /// Domain node identifier, when the native side happens to know it.
   static const String nodeId = 'nodeId';
 
+  /// Port of the mixed inbound started by the core.
+  static const String mixedPort = 'mixedPort';
+
+  /// Whether this listener accepts connections from the LAN.
+  static const String allowLan = 'allowLan';
+
   /// Human readable explanation of an `error` state.
   static const String reason = 'reason';
 

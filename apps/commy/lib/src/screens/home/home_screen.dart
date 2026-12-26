@@ -436,24 +436,33 @@ class _LanNotice extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsProvider).asData?.value;
-    if (settings == null || !settings.allowLan) {
+    final listener = ref.watch(
+      coreStatusProvider.select((data) => data.value?.listener),
+    );
+    if (listener == null || !listener.shared) {
       return const SizedBox.shrink();
     }
-    final status = ref.watch(tunnelStatusProvider);
-    if (status is! TunnelConnected && status is! TunnelChecking) {
-      return const SizedBox.shrink();
-    }
-    final labels = Translations.of(context).settings.connection;
+    final t = Translations.of(context);
+    final labels = t.settings.connection;
+    final revoked = ref.watch(settingsProvider).value?.allowLan == false;
+    final failed =
+        revoked && ref.watch(tunnelControllerProvider).failure != null;
+    final port = listener.port;
     final spacing = context.spacing;
     return Padding(
       padding: EdgeInsets.fromLTRB(spacing.s4, 0, spacing.s4, spacing.s3),
       child: ErrorBanner(
-        tone: CommyTone.info,
-        message: labels.lanNotice(port: settings.mixedPort),
-        actionLabel: labels.lanStop,
+        tone: failed ? CommyTone.error : CommyTone.info,
+        message: switch ((revoked, failed)) {
+          (_, true) => labels.lanStopFailed(port: port),
+          (true, _) => labels.lanClosing(port: port),
+          _ => labels.lanNotice(port: port),
+        },
+        actionLabel: revoked ? t.route.disconnect : labels.lanStop,
         onAction: () => unawaited(
-          ref.read(settingsControllerProvider.notifier).disableLan(),
+          revoked
+              ? ref.read(tunnelControllerProvider.notifier).disconnect()
+              : ref.read(settingsControllerProvider.notifier).disableLan(),
         ),
       ),
     );
