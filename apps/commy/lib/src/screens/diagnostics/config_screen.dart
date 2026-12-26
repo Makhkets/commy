@@ -6,6 +6,7 @@ import 'package:commy/src/i18n/failure_text.dart';
 import 'package:commy/src/router/app_routes.dart';
 import 'package:commy/src/screens/diagnostics/config_viewer.dart';
 import 'package:commy/src/screens/diagnostics/diagnostics_shell.dart';
+import 'package:commy/src/state/app_visibility.dart';
 import 'package:commy/src/state/tunnel_controller.dart';
 import 'package:commy/src/widgets/toast_messenger.dart';
 import 'package:commy_config/commy_config.dart';
@@ -27,12 +28,33 @@ import 'package:go_router/go_router.dart';
 /// refusal outranks the last document that worked: the tab shows what was
 /// refused and why, or — when the builder refused and there never was a
 /// document — the reason alone.
-class ConfigScreen extends ConsumerWidget {
+class ConfigScreen extends ConsumerStatefulWidget {
   /// Creates the screen.
   const ConfigScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ConfigScreen> createState() => _ConfigScreenState();
+}
+
+class _ConfigScreenState extends ConsumerState<ConfigScreen> {
+  bool _hideServers = true;
+
+  void _conceal() {
+    if (!_hideServers) setState(() => _hideServers = true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref
+      ..listen(appVisibleProvider, (_, visible) {
+        if (!visible) _conceal();
+      })
+      ..listen(
+        tunnelControllerProvider.select(
+          (state) => (state.lastConfig, state.rejectedConfig),
+        ),
+        (_, __) => _conceal(),
+      );
     final t = Translations.of(context);
     final tunnel = ref.watch(tunnelControllerProvider);
     // A refusal only when a connect or reload said so. The same failure type
@@ -71,11 +93,13 @@ class ConfigScreen extends ConsumerWidget {
       );
     }
 
-    final text = ConfigRedactor.export(config);
+    final text = ConfigRedactor.export(config, hideServers: _hideServers);
 
     return ConfigViewer(
       text: text,
-      onCopy: () => unawaited(_copy(context, ref, text)),
+      hideServers: _hideServers,
+      onToggleAddresses: () => setState(() => _hideServers = !_hideServers),
+      onCopy: () => unawaited(_copy(text)),
       // A refused reload may leave the last accepted document running.
       refusal: refusal == null
           ? null
@@ -83,7 +107,11 @@ class ConfigScreen extends ConsumerWidget {
               title: rejected == null
                   ? t.diagnostics.configNotBuilt
                   : t.diagnostics.configRefused,
-              message: _reason(refusal, t),
+              message: _reason(
+                refusal,
+                t,
+                hidden: _hideServers ? config : null,
+              ),
             ),
     );
   }
@@ -92,8 +120,25 @@ class ConfigScreen extends ConsumerWidget {
   ///
   /// Redacted like a log line: a core's complaint can quote the field it
   /// choked on, and that field can be the credential (rule R3).
-  static String _reason(ConfigInvalidFailure failure, Translations t) {
-    final detail = const LogRedactor().redact(failure.detail).trim();
+  static String _reason(
+    ConfigInvalidFailure failure,
+    Translations t, {
+    CoreConfig? hidden,
+  }) {
+    final source = failure.detail;
+    final String detail;
+    if (hidden == null) {
+      detail = const LogRedactor().redact(source).trim();
+    } else {
+      // Only include hosts that occur in this error. A large subscription
+      // can contribute thousands of addresses to the selector.
+      final lower = source.toLowerCase();
+      final redactor = LogRedactor(
+        serverHosts: () => ConfigRedactor.serverAddresses(hidden)
+            .where((host) => lower.contains(host.toLowerCase())),
+      );
+      detail = redactor.redactForExport(source).trim();
+    }
     return detail.isEmpty ? FailureText.of(failure, t).message : detail;
   }
 
@@ -102,10 +147,10 @@ class ConfigScreen extends ConsumerWidget {
   /// The write used to be fire-and-forget with no message at all, so the one
   /// button on this screen looked equally broken whether it had worked or
   /// not. Same toast as the log tab next door, for the same reason.
-  Future<void> _copy(BuildContext context, WidgetRef ref, String text) async {
+  Future<void> _copy(String text) async {
     final t = Translations.of(context);
     final result = await ref.read(clipboardProvider).write(text);
-    if (!context.mounted) {
+    if (!mounted) {
       return;
     }
     final failure = result.failureOrNull;

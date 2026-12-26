@@ -28,6 +28,9 @@ matching the tag out of this file and uses it as the release notes.
 - LAN sharing asks for confirmation and a local HTTP and SOCKS5 port. The
   home screen shows the active unauthenticated listener and can stop sharing.
   The preview warns when a backup would restore network access.
+- The configuration tab hides server addresses by default, including TLS names
+  and transport hosts. Reveal them for the current document only. Search and
+  Copy use the displayed text. Backgrounding the app hides addresses again.
 - When an Xray JSON file contains load balancers, import and manual refresh
   explain that only the individual servers are used. Commy skips the balancers
   and their health checks.
@@ -41,7 +44,6 @@ matching the tag out of this file and uses it as the release notes.
   Changing settings during a request no longer rewrites the accepted or refused
   snapshot. Only redacted copies enter diagnostic state, with probe URL paths,
   transport query strings and credential aliases removed.
-
 - A proxy check uses the requested URL through the selected live server.
   Editing the target clears old results and preserves a manual session when
   the change does not affect its configuration.

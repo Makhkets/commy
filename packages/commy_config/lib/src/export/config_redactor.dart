@@ -46,6 +46,35 @@ abstract final class ConfigRedactor {
   static CoreConfig snapshot(CoreConfig config) =>
       CoreConfig(_redactMap(config.document, hideServers: false));
 
+  /// Addresses to remove from a core error shown alongside a private
+  /// document. Read the document itself: the library may already have changed.
+  static Set<String> serverAddresses(CoreConfig config) {
+    final found = <String>{};
+    void collect(Object? value, {bool address = false}) {
+      if (value is Map<String, Object?>) {
+        for (final entry in value.entries) {
+          final key = entry.key.toLowerCase();
+          final field = entry.value;
+          if (key == 'url' && field is String) {
+            final host = Uri.tryParse(field)?.host;
+            if (host != null && host.isNotEmpty) found.add(host);
+          } else if (!secretKeys.contains(key)) {
+            collect(field, address: serverKeys.contains(key));
+          }
+        }
+      } else if (value is List<Object?>) {
+        for (final item in value) {
+          collect(item, address: address);
+        }
+      } else if (address && value is String && value.isNotEmpty) {
+        found.add(value);
+      }
+    }
+
+    collect(config.document);
+    return found;
+  }
+
   /// Renders [config] as pretty JSON with every credential blanked.
   ///
   /// [hideServers] additionally replaces server addresses, which is what an

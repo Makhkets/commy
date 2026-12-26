@@ -708,6 +708,9 @@
   },
 
   "diagnostics": {
+    "configAddressesShown": "Server addresses are visible and will be copied. Credentials stay hidden.",
+    "configHideAddresses": "Hide server addresses",
+    "configShowAddresses": "Show server addresses",
     "connectionEnd": "End connection",
     "connectionConfirm": "End connection",
     "connectionQuestion": "End this connection?",
@@ -777,7 +780,7 @@
     "configEmpty": "No config built yet",
     "configEmptyBody": "The configuration appears the moment you connect: it is assembled from the chosen server, the rules and DNS.",
     "configTitle": "Core configuration",
-    "configRedacted": "Secrets are stripped. This is what goes to the core, minus the credentials.",
+    "configRedacted": "Credentials and server addresses are hidden. Domains in rules are visible.",
     "configRefused": "The core refused this configuration",
     "configNotBuilt": "The configuration could not be built",
     "statsEmpty": "No statistics yet",

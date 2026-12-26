@@ -8,6 +8,7 @@ import 'package:commy/src/screens/diagnostics/config_viewer.dart';
 import 'package:commy/src/screens/diagnostics/connections_screen.dart';
 import 'package:commy/src/screens/diagnostics/logs_screen.dart';
 import 'package:commy/src/screens/diagnostics/stats_screen.dart';
+import 'package:commy/src/state/app_visibility.dart';
 import 'package:commy/src/state/import_controller.dart';
 import 'package:commy/src/state/library_providers.dart';
 import 'package:commy/src/state/settings_controller.dart';
@@ -755,6 +756,94 @@ void main() {
       reason: 'a copied config must not carry the credential',
     );
     await expireToast(tester);
+    await stopTunnel(tester, container);
+  });
+
+  testWidgets('config: private addresses stay out of copies until revealed',
+      (tester) async {
+    await pump(tester, const ConfigScreen());
+    final container = await buildConfig(tester);
+    const host = 'nl-03.example.net';
+    const id = '11111111-2222-3333-4444-555555555555';
+    String displayed() =>
+        tester.widget<SelectableText>(find.byType(SelectableText)).data!;
+    expect(displayed(), isNot(contains(host)));
+    expect(displayed(), contains(Redact.serverPlaceholder));
+    await tapCopy(tester);
+    expect(harness.clipboard.text, displayed());
+    await expireToast(tester);
+
+    await tester.tap(icon(CommyIcons.show));
+    await settle(tester);
+    expect(displayed(), contains(host));
+    expect(displayed(), isNot(contains(id)));
+    await tapCopy(tester);
+    expect(harness.clipboard.text, displayed());
+    await expireToast(tester);
+
+    await tester.tap(icon(CommyIcons.hide));
+    await settle(tester);
+    expect(displayed(), isNot(contains(host)));
+    await tester.tap(icon(CommyIcons.search));
+    await settle(tester);
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(SearchField),
+        matching: find.byType(EditableText),
+      ),
+      host,
+    );
+    await settle(tester);
+    expect(find.text(t.diagnostics.logsFiltered), findsOneWidget);
+    await tapCopy(tester);
+    expect(harness.clipboard.text, isNot(contains(host)));
+    await expireToast(tester);
+    await stopTunnel(tester, container);
+  });
+
+  testWidgets('config: backgrounding conceals a revealed address and query',
+      (tester) async {
+    await pump(tester, const ConfigScreen());
+    final container = await buildConfig(tester);
+    await tester.tap(icon(CommyIcons.show));
+    await settle(tester);
+    await tester.tap(icon(CommyIcons.search));
+    await settle(tester);
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(SearchField),
+        matching: find.byType(EditableText),
+      ),
+      'nl-03.example.net',
+    );
+    await settle(tester);
+    container.read(appVisibleProvider.notifier).hide();
+    await settle(tester);
+    container.read(appVisibleProvider.notifier).show();
+    await settle(tester);
+    expect(icon(CommyIcons.show), findsOneWidget);
+    expect(find.byType(SearchField), findsNothing);
+    await tapCopy(tester);
+    expect(harness.clipboard.text, isNot(contains('nl-03.example.net')));
+    await expireToast(tester);
+    await stopTunnel(tester, container);
+  });
+
+  testWidgets('config: the address in a refusal follows its document',
+      (tester) async {
+    await pump(tester, const ConfigScreen());
+    const host = 'nl-03.example.net';
+    harness.core.failOn(
+      FakeCoreStep.start,
+      const ConfigInvalidFailure('outbounds[0]: unknown server $host'),
+    );
+    final container = await connectOnce(tester);
+    expect(banner(tester).message, isNot(contains(host)));
+    expect(banner(tester).message, contains('outbounds[0]'));
+    await tester.tap(icon(CommyIcons.show));
+    await settle(tester);
+    expect(banner(tester).message, contains(host));
+    harness.core.clearFailures();
     await stopTunnel(tester, container);
   });
 

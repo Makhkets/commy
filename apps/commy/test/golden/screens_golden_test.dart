@@ -733,6 +733,17 @@ void main() {
   );
 
   screenGolden(
+    'config_addresses',
+    screen: const ConfigScreen(),
+    status: const TunnelStatus.idle(),
+    extra: refusedConfig(),
+    act: (tester) async {
+      await tester.tap(find.byIcon(CommyIcons.show));
+      await settle(tester);
+    },
+  );
+
+  screenGolden(
     'config_find',
     screen: const ConfigScreen(),
     status: const TunnelStatus.idle(),

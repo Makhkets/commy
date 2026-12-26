@@ -202,6 +202,16 @@ void main() {
           'headers': <String, Object?>{'Host': 'cdn.example'},
         },
       });
+      expect(
+        ConfigRedactor.serverAddresses(sample),
+        unorderedEquals([
+          'gateway.example',
+          'probe.example',
+          'sni.example',
+          'transport.example',
+          'cdn.example',
+        ]),
+      );
       expect(ConfigRedactor.export(sample), contains('sni.example'));
       expect(
         ConfigRedactor.export(sample, hideServers: true),

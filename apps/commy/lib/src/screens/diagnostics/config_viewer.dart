@@ -13,6 +13,8 @@ class ConfigViewer extends StatefulWidget {
   const ConfigViewer({
     required this.text,
     required this.onCopy,
+    this.hideServers = true,
+    this.onToggleAddresses,
     this.refusal,
     super.key,
   });
@@ -22,6 +24,12 @@ class ConfigViewer extends StatefulWidget {
 
   /// Copies the whole document regardless of the current selection.
   final VoidCallback onCopy;
+
+  /// Whether this document has had server addresses removed as well.
+  final bool hideServers;
+
+  /// Switches the displayed document and its copy action together.
+  final VoidCallback? onToggleAddresses;
 
   /// A build or validation failure, if any.
   final Widget? refusal;
@@ -43,6 +51,15 @@ class _ConfigViewerState extends State<ConfigViewer> {
   @override
   void didUpdateWidget(ConfigViewer oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.hideServers && !oldWidget.hideServers && _searching) {
+      // A search for a revealed hostname must not leave the address in the
+      // search field once the document is private again.
+      _focus.unfocus();
+      _query.clear();
+      _searching = false;
+      _matches = const [];
+      _current = 0;
+    }
     if (widget.text != oldWidget.text) {
       _find(_query.text);
     }
@@ -177,7 +194,6 @@ class _ConfigViewerState extends State<ConfigViewer> {
 
   Widget _layout(BuildContext context, BoxConstraints constraints) {
     final spacing = context.spacing;
-    final t = Translations.of(context).diagnostics;
     final short = constraints.maxHeight < CommySizes.minTapTarget * 4;
     final gap = short ? spacing.s1 : spacing.s3;
     final reserve = short ? CommySizes.minTapTarget : constraints.maxHeight / 2;
@@ -201,12 +217,7 @@ class _ConfigViewerState extends State<ConfigViewer> {
                         refusal,
                         SizedBox(height: gap),
                       ],
-                      Text(
-                        t.configRedacted,
-                        style: context.typography.caption.copyWith(
-                          color: context.colors.textTertiary,
-                        ),
-                      ),
+                      _privacy(context),
                     ],
                   ),
           ),
@@ -235,6 +246,34 @@ class _ConfigViewerState extends State<ConfigViewer> {
             ),
           ),
         ),
+      ],
+    );
+  }
+
+  Widget _privacy(BuildContext context) {
+    final labels = Translations.of(context).diagnostics;
+    final hidden = widget.hideServers;
+    final action =
+        hidden ? labels.configShowAddresses : labels.configHideAddresses;
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            hidden ? labels.configRedacted : labels.configAddressesShown,
+            style: context.typography.caption.copyWith(
+              color: context.colors.textSecondary,
+            ),
+          ),
+        ),
+        if (widget.onToggleAddresses case final toggle?) ...[
+          SizedBox(width: context.spacing.s2),
+          CommyIconButton(
+            icon: hidden ? CommyIcons.show : CommyIcons.hide,
+            semanticLabel: action,
+            tooltip: action,
+            onPressed: toggle,
+          ),
+        ],
       ],
     );
   }
@@ -301,7 +340,11 @@ class _ConfigViewerState extends State<ConfigViewer> {
     final style =
         context.typography.monoSmall.copyWith(color: colors.textSecondary);
     if (_matches.isEmpty) {
-      return SelectableText(widget.text, style: style);
+      return SelectableText(
+        widget.text,
+        key: ValueKey(widget.hideServers),
+        style: style,
+      );
     }
     final active = _matches[_current];
     return SelectionArea(
