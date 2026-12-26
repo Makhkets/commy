@@ -1,5 +1,7 @@
 import 'package:commy/src/di/use_case_providers.dart';
 import 'package:commy/src/state/library_providers.dart';
+import 'package:commy/src/state/settings_controller.dart';
+import 'package:commy/src/state/settings_editor.dart';
 import 'package:commy/src/state/tunnel_controller.dart';
 import 'package:commy_core/commy_core.dart';
 import 'package:commy_domain/commy_domain.dart';
@@ -7,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/commy_test_app.dart';
+import '../support/fake_repositories.dart';
 
 /// Queue item #14: the Auto group, from the setting to the running core.
 ///
@@ -28,12 +31,20 @@ void main() {
   Future<void> start({
     required List<ProxyNode> nodes,
     bool autoSelect = false,
+    SettingsRepository? editorStore,
   }) async {
     harness = CommyTestHarness(
       nodes: nodes,
       settings: AppSettings.defaults.copyWith(autoSelect: autoSelect),
     );
-    container = ProviderContainer(overrides: harness.overrides());
+    container = ProviderContainer(
+      overrides: [
+        ...harness.overrides(),
+        if (editorStore != null)
+          settingsEditorProvider(harness.settingsRepository)
+              .overrideWithValue(SettingsEditor(editorStore)),
+      ],
+    );
     addTearDown(() async {
       container.dispose();
       await harness.dispose();
@@ -155,6 +166,69 @@ void main() {
       expect(harness.core.reloadCalls, 0);
     });
 
+    test('concurrent settings and Auto edits both survive', () async {
+      await start(nodes: [testNode(), testNode(id: 'node-2')]);
+      final preferences = container.read(settingsControllerProvider.notifier);
+      await Future.wait([
+        preferences.setLocale('en'),
+        tunnel().selectAuto(),
+        preferences.setHideUnavailable(enabled: true),
+      ]);
+      final stored = (await harness.settingsRepository.read()).valueOrNull!;
+      expect(stored.autoSelect, isTrue);
+      expect(stored.hideUnavailable, isTrue);
+      expect(stored.locale, 'en');
+    });
+
+    test(
+        'an unreadable setting cannot overwrite the document or switch the '
+        'core', () async {
+      final store = _UnreadableStore();
+      addTearDown(store.dispose);
+      await start(
+        nodes: [testNode(), testNode(id: 'node-2')],
+        editorStore: store,
+      );
+      await connect(nodeId: 'node-1');
+      await tunnel().selectAuto();
+      expect(store.writes, 0);
+      expect(harness.core.reloadCalls, 0);
+      expect(
+        container.read(tunnelControllerProvider).failure,
+        isA<StorageFailure>(),
+      );
+      expect(container.read(settingsControllerProvider), isNull);
+    });
+
+    test('a rejected Auto switch restores the manual preference', () async {
+      final nodes = [testNode(), testNode(id: 'node-2')];
+      await start(nodes: nodes, autoSelect: true);
+      await connect(nodeId: nodes.first.id);
+      await tunnel().selectNode(nodes.last);
+      await pumpEventQueue();
+      harness.core.failOn(
+        FakeCoreStep.select,
+        const CoreCrashedFailure('Switch failed'),
+      );
+      await tunnel().selectAuto();
+      expect(await storedAutoSelect(), isFalse);
+      expect((await groupNamed('proxy'))!.now, 'node-node-2');
+      expect(container.read(tunnelControllerProvider).failure, isNotNull);
+    });
+
+    test('a failed rebuild does not leave Auto selected', () async {
+      final nodes = [testNode(), testNode(id: 'node-2')];
+      await start(nodes: nodes);
+      await connect(nodeId: nodes.first.id);
+      harness.core.failOn(
+        FakeCoreStep.reload,
+        const ConfigInvalidFailure('Reload failed'),
+      );
+      await tunnel().selectAuto();
+      expect(await storedAutoSelect(), isFalse);
+      expect(container.read(tunnelControllerProvider).failure, isNotNull);
+    });
+
     test('rebuilds the running core when it has no such group', () async {
       final nodes = <ProxyNode>[
         testNode(),
@@ -244,7 +318,8 @@ void main() {
       expect(container.read(tunnelControllerProvider).failure, isNotNull);
     });
 
-    test('on Auto, a server the running core does not hold is where the '
+    test(
+        'on Auto, a server the running core does not hold is where the '
         'rebuilt core goes', () async {
       // One imported mid-session. The document used to be rebuilt with Auto
       // still on, so its selector defaulted to the group: the list marked the
@@ -310,4 +385,18 @@ void main() {
       expect(container.read(autoNodeProvider), isNull);
     });
   });
+}
+
+class _UnreadableStore extends FakeSettingsRepository {
+  int writes = 0;
+
+  @override
+  Future<Result<AppSettings, CommyFailure>> read() async =>
+      const Err(StorageFailure('Read failed'));
+
+  @override
+  Future<Result<void, CommyFailure>> write(AppSettings settings) async {
+    writes++;
+    return super.write(settings);
+  }
 }

@@ -19,6 +19,7 @@ import 'package:commy/src/di/repository_providers.dart';
 import 'package:commy/src/di/use_case_providers.dart';
 import 'package:commy/src/state/app_visibility.dart';
 import 'package:commy/src/state/library_providers.dart';
+import 'package:commy/src/state/settings_editor.dart';
 import 'package:commy_config/commy_config.dart';
 import 'package:commy_domain/commy_domain.dart';
 import 'package:flutter/foundation.dart';
@@ -947,20 +948,23 @@ class TunnelController extends Notifier<TunnelActionState> {
   /// be. `reload` keeps the TUN device; it is a pause, not a window (rule R6).
   Future<void> selectNode(ProxyNode node) async {
     if (!_isUp) {
-      await ref.read(selectedNodeIdProvider.notifier).select(node.id);
-      await _setAutoSelect(enabled: false);
+      if (await _setAutoSelect(enabled: false)) {
+        await ref.read(selectedNodeIdProvider.notifier).select(node.id);
+      }
       return;
     }
     final tag = SingBoxTags.forNode(node);
     if (!await _runningCoreHolds(tag)) {
       final previous = ref.read(selectedNodeIdProvider).value;
       final wasAuto = ref.read(autoSelectedProvider);
-      await ref.read(selectedNodeIdProvider.notifier).select(node.id);
       // Auto ends before the rebuild here, not after it: the document is
       // built from the stored settings, and with Auto still on its selector
       // defaulted to the group — the list marked the tapped server while the
       // traffic went on through Auto's pick.
-      await _setAutoSelect(enabled: false);
+      if (!await _setAutoSelect(enabled: false)) {
+        return;
+      }
+      await ref.read(selectedNodeIdProvider.notifier).select(node.id);
       if (!await reload()) {
         // Nothing moved: the tunnel still runs through the old server, and a
         // list that marks the new one would be lying about where traffic goes.
@@ -992,7 +996,9 @@ class TunnelController extends Notifier<TunnelActionState> {
     }
     _invalidateCheck();
     await ref.read(selectedNodeIdProvider.notifier).select(node.id);
-    await _setAutoSelect(enabled: false);
+    if (!await _setAutoSelect(enabled: false)) {
+      return;
+    }
     state = state.copyWith(
       clearFailure: true,
       notice: TunnelNotice(
@@ -1017,13 +1023,15 @@ class TunnelController extends Notifier<TunnelActionState> {
   /// with whatever the core happens to prefer this minute would quietly lose
   /// the choice they made by hand.
   Future<void> selectAuto() async {
-    await _setAutoSelect(enabled: true);
-    if (!_isUp) {
+    final wasAuto = ref.read(autoSelectedProvider);
+    if (!await _setAutoSelect(enabled: true) || !_isUp) {
       return;
     }
     final nodeId = ref.read(selectedNodeIdProvider).value;
     if (nodeId == null || await _autoGroup() == null) {
-      await reload();
+      if (!await reload() && !_reloadAgain && !wasAuto) {
+        await _setAutoSelect(enabled: false);
+      }
       return;
     }
     final result = await ref.read(switchNodeUseCaseProvider)(
@@ -1032,7 +1040,10 @@ class TunnelController extends Notifier<TunnelActionState> {
     );
     final failure = result.failureOrNull;
     if (failure != null) {
-      state = state.copyWith(failure: failure);
+      if (!wasAuto) {
+        await _setAutoSelect(enabled: false);
+      }
+      state = state.copyWith(failure: failure, clearNotice: true);
       return;
     }
     _invalidateCheck();
@@ -1240,31 +1251,19 @@ class TunnelController extends Notifier<TunnelActionState> {
     );
   }
 
-  /// Writes the Auto setting, and only when it actually changes.
-  ///
-  /// Not through `SettingsController`: this is the tunnel's half of the same
-  /// choice, and routing it through the settings screen's notifier would put a
-  /// failure banner about servers on a screen about preferences.
-  ///
-  /// Deliberately outside `_CoreInputs`, so the debounced reload never sees
-  /// it. Both directions are applied here by hand — see [selectAuto] and
-  /// [selectNode] — because a reload on this field would turn every tap on a
-  /// server row into a core restart, which is the one thing switching inside
-  /// the selector exists to avoid.
-  Future<void> _setAutoSelect({required bool enabled}) async {
-    final repository = ref.read(settingsRepositoryProvider);
-    final read = await repository.read();
-    final current = read.valueOrNull ?? AppSettings.defaults;
-    if (current.autoSelect == enabled) {
-      return;
-    }
-    final written = await repository.write(
-      current.copyWith(autoSelect: enabled),
+  /// Serialize Auto with every other change to the same settings document.
+  /// Its errors belong to server selection, never to the preferences screen.
+  Future<bool> _setAutoSelect({required bool enabled}) async {
+    final result = await SettingsEditor.of(ref).update(
+      (current) => current.autoSelect == enabled
+          ? current
+          : current.copyWith(autoSelect: enabled),
     );
-    final failure = written.failureOrNull;
-    if (failure != null) {
-      state = state.copyWith(failure: failure);
+    if (result.failureOrNull case final CommyFailure failure) {
+      state = state.copyWith(failure: failure, clearNotice: true);
+      return false;
     }
+    return true;
   }
 
   /// Whether the selector of the running core has [tag] among its members.

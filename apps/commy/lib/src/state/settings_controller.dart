@@ -5,6 +5,7 @@ import 'package:commy/src/di/repository_providers.dart';
 import 'package:commy/src/i18n/device_locale.dart';
 import 'package:commy/src/state/library_providers.dart';
 import 'package:commy/src/state/service_endpoint.dart';
+import 'package:commy/src/state/settings_editor.dart';
 import 'package:commy_domain/commy_domain.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -113,51 +114,23 @@ class SettingsController extends Notifier<CommyFailure?> {
   @override
   CommyFailure? build() => null;
 
-  // Every settings write replaces one JSON document. The next edit must
-  // read after the previous commit, even if its widget has not rebuilt yet.
-  Future<void> _tail = Future<void>.value();
-
   Future<bool> _update(
     AppSettings Function(AppSettings) edit, {
     bool reset = false,
     bool syncBoot = false,
-  }) {
-    final repository = ref.read(settingsRepositoryProvider);
+  }) async {
     final system = syncBoot ? ref.read(systemSettingsProvider) : null;
-    final result = _tail.then((_) async {
-      try {
-        var current = AppSettings.defaults;
-        if (!reset) {
-          final stored = await repository.read();
-          if (stored.failureOrNull case final CommyFailure failure) {
-            if (ref.mounted) {
-              state = failure;
-            }
-            return false;
-          }
-          current = stored.valueOrNull!;
-        }
-        final next = edit(current);
-        final write = await repository.write(next);
-        if (ref.mounted) {
-          state = write.failureOrNull;
-        }
-        if (!write.isOk) {
-          return false;
-        }
-        if (system != null) {
-          await system.setStartOnBoot(enabled: next.startOnBoot);
-        }
-        return true;
-      } on Object catch (error, stackTrace) {
-        if (ref.mounted) {
-          state = CommyFailure.fromCaught(error, stackTrace);
-        }
-        return false;
-      }
-    });
-    _tail = result.then<void>((_) {});
-    return result;
+    final result = await SettingsEditor.of(ref).update(
+      edit,
+      reset: reset,
+      onCommit: system == null
+          ? null
+          : (next) => system.setStartOnBoot(enabled: next.startOnBoot),
+    );
+    if (ref.mounted) {
+      state = result.failureOrNull;
+    }
+    return result.isOk;
   }
 
   /// Turns exception E-1, the on-demand IP check, on or off.
