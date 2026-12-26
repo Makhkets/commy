@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:commy_data/commy_data.dart';
 import 'package:commy_domain/commy_domain.dart';
 import 'package:drift/drift.dart' hide isNotNull, isNull;
@@ -185,6 +187,107 @@ void main() {
     });
     tearDown(() async {
       await database.close();
+    });
+
+    test('open charts see new traffic without writing on reads or ticks',
+        () async {
+      final chart = StreamIterator(batched.watchRange(from: day, to: day));
+      addTearDown(chart.cancel);
+      expect(await chart.moveNext(), isTrue);
+      expect(chart.current, isEmpty);
+      await tick(2);
+      expect(await chart.moveNext(), isTrue);
+      expect(chart.current.single.downBytes, 4000);
+      final read = (await batched.readRange(from: day, to: day)).valueOrNull!;
+      expect(read, chart.current);
+      expect(await rowsOnDisk(), isEmpty);
+      expect(commits.count, 0);
+    });
+
+    test('a pending-only clear updates the chart and keeps the baseline',
+        () async {
+      await tick(5);
+      final chart = StreamIterator(batched.watchRange(from: day, to: day));
+      addTearDown(chart.cancel);
+      expect(await chart.moveNext(), isTrue);
+      expect(chart.current.single.downBytes, 10000);
+      expect((await batched.clear()).failureOrNull, isNull);
+      expect(await chart.moveNext(), isTrue);
+      expect(chart.current, isEmpty);
+      await batched.recordSample(
+        sample(
+          up: 6000,
+          down: 12000,
+          at: day.add(const Duration(seconds: 6)),
+        ),
+      );
+      expect(await chart.moveNext(), isTrue);
+      expect(chart.current.single.downBytes, 2000);
+    });
+
+    test('a flush never doubles a visible delta, including concurrent ticks',
+        () async {
+      await tick(4);
+      final events = <List<TrafficDay>>[];
+      final ready = Completer<void>();
+      final stream = batched.watchRange(from: day, to: day);
+      final subscription = stream.listen((days) {
+        events.add(days);
+        if (!ready.isCompleted) ready.complete();
+      });
+      addTearDown(subscription.cancel);
+      await ready.future;
+      final writing = batched.flush();
+      final firstRead = stream.first;
+      await batched.recordSample(
+        sample(
+          up: 5000,
+          down: 10000,
+          at: day.add(const Duration(seconds: 5)),
+        ),
+      );
+      await writing;
+      expect((await firstRead).single.downBytes, 10000);
+      await batched.flush();
+      expect((await stream.first).single.downBytes, 10000);
+      expect(events.first.single.downBytes, 8000);
+      expect(events.last.single.downBytes, 10000);
+      expect(
+        events.map((days) => days.single.downBytes),
+        everyElement(anyOf(8000, 10000)),
+      );
+    });
+
+    test('a failed clear preserves the pending bytes', () async {
+      await tick(3);
+      commits.failNextBegin = true;
+      final failed = await batched.clear();
+      expect(failed.failureOrNull, isNotNull);
+      final days = await batched.watchRange(from: day, to: day).first;
+      expect(days.single.upBytes, 3000);
+      await batched.flush();
+      expect((await rowsOnDisk()).single.upBytes, 3000);
+    });
+
+    test('live snapshots respect the scope and calendar range', () async {
+      final nextDay = day.add(const Duration(days: 1));
+      await batched.recordSample(sample(up: 0, down: 0, at: day));
+      await batched.recordSample(
+        sample(up: 1, down: 2, at: day),
+        scope: 'server',
+      );
+      await batched.recordSample(sample(up: 3, down: 6, at: day));
+      final range = batched.watchRange(from: day, to: nextDay);
+      final chart = StreamIterator(range);
+      addTearDown(chart.cancel);
+      expect(await chart.moveNext(), isTrue);
+      expect(chart.current.single.downBytes, 4);
+      await batched.recordSample(sample(up: 8, down: 12, at: nextDay));
+      expect(await chart.moveNext(), isTrue);
+      expect(chart.current.map((day) => day.downBytes), [4, 6]);
+      final server =
+          await batched.watchRange(from: day, to: day, scope: 'server').first;
+      expect(server.single.downBytes, 2);
     });
 
     test('a minute of ticks commits nothing', () async {

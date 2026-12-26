@@ -75,9 +75,16 @@ sealed class TunnelStatus {
 | `nodes` | id, subscription_id, group_id, name, protocol, host, port, country_code, sort_index, public_params_json, secret_ref, latency_micros, last_checked_at, is_favorite | То же: креды по ссылке |
 | `routing_policies` | id, name, mode, rules_json, dns_json, is_active | |
 | `app_rules` | policy_id, identifier, mode | `identifier` = package (Android) / путь exe (Windows) |
-| `traffic_daily` | day, profile_id, up_bytes, down_bytes | Агрегат для графика; сырые соединения не храним |
+| `traffic_daily` | day, scope, up_bytes, down_bytes | Суммы по дням, без адресов и отдельных соединений |
 | `settings` | key, value_json | Ключ-значение для настроек приложения |
 | `import_failures` | id, raw_snippet, reason, created_at | Что не распарсилось — показываем пользователю |
+
+У трафика два представления одной суммы. В файле лежит последняя записанная
+порция. Открытый график добавляет к ней байты, ещё ожидающие записи в памяти.
+При обновлении из Drift график пересобирает сумму, чтобы не учесть порцию
+дважды. Открытие статистики не заставляет БД записывать изменения. Обычная
+запись происходит раз в минуту, при отключении или при уходе в фон. Очистка
+истории затрагивает и память, и файл, сохраняя точку отсчёта текущей сессии.
 
 ### Секретная часть · `flutter_secure_storage`
 
