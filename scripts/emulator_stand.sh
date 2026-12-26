@@ -5,12 +5,15 @@
 #   XRAY_BIN=/path/to/xray scripts/emulator_stand.sh start   # servers + subscription
 #   scripts/emulator_stand.sh links                          # the links, one per line
 #   scripts/emulator_stand.sh probe                          # a traffic probe, into the emulator
+#   scripts/emulator_stand.sh profile                        # a local split-DNS profile link
 #   scripts/emulator_stand.sh stop
 #
 # STAND_ISOLATED=1 uses numeric node addresses and blocks all proxy egress
-# except the local HTTP fixture. In Settings > Ping, set the test URL to
+# except the local HTTP and DNS fixtures. In Settings > Ping, set the test URL to
 # http://203.0.113.10/generate_204 for a successful, completely local probe.
 # /slow?mb=N sends one MiB per second so a transfer can be inspected live.
+# Set DNS to udp://203.0.113.53 through the tunnel and udp://10.0.2.2:18553
+# directly, then run probe dns <name>.stand.test to check the chosen resolver.
 #
 # Everything listens on 127.0.0.1. Inside the emulator that is 10.0.2.2 — the
 # emulator maps its gateway to the host's loopback — so nothing here is reachable
@@ -94,6 +97,7 @@ readonly REALITY_PUBLIC="EDz_uy9HLU1rYpRN9VKIPOpFqCGbvs9oHlxZBwwwWSc"
 readonly SHORT_ID="0123456789abcdef"
 readonly DECOY_PORT=18440 PANEL_PORT=18080 BLOB_PORT=18090 DOOR_PORT=18452
 readonly BLOB_IP="203.0.113.10"
+readonly DNS_IP="203.0.113.53" DNS_DIRECT_PORT=18553 DNS_REMOTE_PORT=18554
 
 die() { printf '\n\033[31merror:\033[0m %s\n\n' "$*" >&2; exit 1; }
 say() { printf '\033[36m==>\033[0m %s\n' "$*"; }
@@ -127,16 +131,43 @@ tuic://${UUID}:${PASSWORD}@${HOST}:18451?sni=${SNI}&alpn=h3&congestion_control=b
 LINKS
 }
 
+# A user must preview, confirm and activate this profile in the app.
+# Neither resolver URLs nor the connectivity check are shared by the link.
+profile() {
+  python3 - <<'PY'
+import base64
+import json
+
+profile = {
+    "v": 1,
+    "lan": True,
+    "ads": False,
+    "name": "Split DNS",
+    "mode": "rules",
+    "rules": [
+        ["domain:proxy.stand.test", "proxy"],
+        ["domain:allowed.deny.stand.test", "proxy"],
+        ["domain_suffix:deny.stand.test", "block"],
+        ["domain_suffix:stand.test", "direct"],
+    ],
+}
+data = json.dumps(profile, separators=(",", ":")).encode()
+print("commy://routing/" + base64.urlsafe_b64encode(data).decode().rstrip("="))
+PY
+}
+
 xray_config() {
   local cert="${STAND_DIR}/cert.pem" key="${STAND_DIR}/key.pem"
   local reality="\"security\": \"reality\", \"realitySettings\": {\"target\": \"127.0.0.1:${DECOY_PORT}\", \"serverNames\": [\"${SNI}\"], \"privateKey\": \"${REALITY_PRIVATE}\", \"shortIds\": [\"${SHORT_ID}\"]}"
   local tls="\"security\": \"tls\", \"tlsSettings\": {\"certificates\": [{\"certificateFile\": \"${cert}\", \"keyFile\": \"${key}\"}]"
   local fallback='{"tag":"direct","protocol":"freedom","settings":{"finalRules":[{"action":"allow"}]}}'
-  local fixture=''
+  local fixture='' dns_rule='' dns_outbound=''
   if [[ "${ISOLATED}" == 1 ]]; then
     # Xray uses its first outbound for any destination with no matching rule.
     fallback='{"tag":"blocked","protocol":"blackhole"}'
     fixture='"network":"tcp","port":"80",'
+    printf -v dns_rule ', {"type":"field","ip":["%s"],"network":"udp","port":"53","outboundTag":"resolver"}' "${DNS_IP}"
+    printf -v dns_outbound ', {"tag":"resolver","protocol":"freedom","settings":{"redirect":"127.0.0.1:%s","finalRules":[{"action":"allow"}]}}' "${DNS_REMOTE_PORT}"
   fi
   cat <<JSON
 { "log": {"loglevel": "info", "access": "${STAND_DIR}/xray-access.log", "error": "${STAND_DIR}/xray.log"},
@@ -162,11 +193,11 @@ xray_config() {
       "settings": {"clients": [{"id": "${UUID}"}]},
       "streamSettings": {"network": "ws", "wsSettings": {"path": "/vm"}} }
   ],
-  "routing": {"rules": [{"type": "field", "ip": ["${BLOB_IP}"], ${fixture}"outboundTag": "blob"}]},
+  "routing": {"rules": [{"type": "field", "ip": ["${BLOB_IP}"], ${fixture}"outboundTag": "blob"}${dns_rule}]},
   "outbounds": [
     ${fallback},
     {"tag": "blob", "protocol": "freedom",
-     "settings": {"redirect": "127.0.0.1:${BLOB_PORT}", "finalRules": [{"action": "allow"}]}}
+     "settings": {"redirect": "127.0.0.1:${BLOB_PORT}", "finalRules": [{"action": "allow"}]}}${dns_outbound}
   ] }
 JSON
 }
@@ -176,7 +207,8 @@ core_config() {
   if [[ "${ISOLATED}" == 1 ]]; then
     # Make the redirect terminal. The catch-all must never go direct.
     fixture='"network":"tcp","port":80,"action":"route","outbound":"direct"'
-    fallback=', {"action":"reject"}'
+    printf -v fallback ', {"ip_cidr":["%s/32"],"network":"udp","port":53,"action":"route","outbound":"direct","override_address":"127.0.0.1","override_port":%s}, {"action":"reject"}' \
+      "${DNS_IP}" "${DNS_REMOTE_PORT}"
   fi
   local tls="\"tls\": {\"enabled\": true, \"server_name\": \"${SNI}\", \"alpn\": [\"h3\"], \"certificate_path\": \"${STAND_DIR}/cert.pem\", \"key_path\": \"${STAND_DIR}/key.pem\"}"
   cat <<JSON
@@ -339,27 +371,32 @@ PY
 probe_go() {
   cat <<'GO'
 // probe runs inside the emulator and says whether traffic gets through, how
-// fast, and when it stops and starts again. It never resolves names itself —
-// Android has no /etc/resolv.conf — so URLs carry an IP.
+// fast, and when it stops and starts again. URLs carry an IP because Android
+// has no /etc/resolv.conf. Only the dns command performs explicit lookups.
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
 func main() {
 	if len(os.Args) < 3 {
-		fmt.Fprintln(os.Stderr, "usage: probe get <url> | probe body <url> [host] | probe loop <url> <every-ms> <seconds>")
+		fmt.Fprintln(os.Stderr, "usage: probe dns <name>.stand.test | probe get <url> | probe body <url> [host] | probe loop <url> <every-ms> <seconds>")
 		os.Exit(2)
 	}
 	switch os.Args[1] {
+	case "dns":
+		os.Exit(lookup(os.Args[2]))
 	case "get":
 		os.Exit(get(os.Args[2]))
 	case "body":
@@ -369,10 +406,46 @@ func main() {
 		}
 		os.Exit(body(os.Args[2], host))
 	case "loop":
+		if len(os.Args) != 5 {
+			fmt.Println("usage: probe loop <url> <every-ms> <seconds>")
+			os.Exit(2)
+		}
 		every, _ := strconv.Atoi(os.Args[3])
 		seconds, _ := strconv.Atoi(os.Args[4])
+		if every <= 0 || seconds <= 0 {
+			fmt.Println("FAIL interval and duration must be positive")
+			os.Exit(2)
+		}
 		loop(os.Args[2], time.Duration(every)*time.Millisecond, time.Duration(seconds)*time.Second)
+	default:
+		fmt.Println("FAIL unknown command")
+		os.Exit(2)
 	}
+}
+
+// DNS is directed only to the local TUN resolver. A rooted emulator must
+// run this as uid 2000, just like a real application's DNS traffic.
+func lookup(name string) int {
+	name = strings.TrimSuffix(strings.ToLower(name), ".")
+	if !strings.HasSuffix(name, ".stand.test") {
+		fmt.Println("FAIL expected a name below stand.test")
+		return 2
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+	resolver := &net.Resolver{
+		PreferGo: true,
+		Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, "172.19.0.2:53")
+		},
+	}
+	answers, err := resolver.LookupIP(ctx, "ip4", name+".")
+	if err != nil || len(answers) == 0 {
+		fmt.Println("FAIL no IPv4 answer")
+		return 1
+	}
+	fmt.Println("OK", answers[0])
+	return 0
 }
 
 func client(timeout time.Duration) *http.Client {
@@ -505,6 +578,10 @@ start() {
   setsid python3 "${STAND_DIR}/blob.py" "${BLOB_PORT}" > "${STAND_DIR}/blob.out" 2>&1 < /dev/null & pids+=($!)
   setsid python3 "${STAND_DIR}/door.py" "${DOOR_PORT}" 18446 "${STAND_DIR}/door.log" \
     > "${STAND_DIR}/door.out" 2>&1 < /dev/null & pids+=($!)
+  if [[ "${ISOLATED}" == 1 ]]; then
+    setsid python3 "${REPO_ROOT}/scripts/stand_dns.py" "${DNS_DIRECT_PORT}" "${DNS_REMOTE_PORT}" \
+      > "${STAND_DIR}/dns.out" 2>&1 < /dev/null & pids+=($!)
+  fi
   printf '%s\n' "${pids[@]}" > "${STAND_DIR}/pids"
   sleep 2
 
@@ -517,7 +594,8 @@ start() {
   fi
   say "Xray: $("${XRAY_BIN}" version | head -1)"
   if [[ "${ISOLATED}" == 1 ]]; then
-    say "local fixture only. In Settings > Ping set http://${BLOB_IP}/generate_204"
+    say "local fixtures only. In Settings > Ping set http://${BLOB_IP}/generate_204"
+    echo "    DNS            udp://${DNS_IP} (tunnel), udp://10.0.2.2:${DNS_DIRECT_PORT} (direct)"
   fi
   say "up. In the emulator:"
   echo "    subscription   http://10.0.2.2:${PANEL_PORT}/sub/stand"
@@ -546,5 +624,6 @@ case "${1:-}" in
   stop) stop ;;
   links) links ;;
   probe) probe ;;
-  *) die "usage: scripts/emulator_stand.sh start | stop | links | probe" ;;
+  profile) profile ;;
+  *) die "usage: scripts/emulator_stand.sh start | stop | links | probe | profile" ;;
 esac
