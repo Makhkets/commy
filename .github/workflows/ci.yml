@@ -62,6 +62,9 @@ jobs:
       - name: Platform channel contract
         run: python scripts/check_wire_contract.py
 
+      - name: Isolated emulator stand
+        run: python scripts/test_emulator_stand.py
+
   goldens:
     name: golden tests
     runs-on: ubuntu-latest

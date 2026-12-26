@@ -7,6 +7,11 @@
 #   scripts/emulator_stand.sh probe                          # a traffic probe, into the emulator
 #   scripts/emulator_stand.sh stop
 #
+# STAND_ISOLATED=1 uses numeric node addresses and blocks all proxy egress
+# except the local HTTP fixture. In Settings > Ping, set the test URL to
+# http://203.0.113.10/generate_204 for a successful, completely local probe.
+# /slow?mb=N sends one MiB per second so a transfer can be inspected live.
+#
 # Everything listens on 127.0.0.1. Inside the emulator that is 10.0.2.2 — the
 # emulator maps its gateway to the host's loopback — so nothing here is reachable
 # from the network the machine is on, and the throwaway keys below protect
@@ -71,7 +76,12 @@ set -uo pipefail
 readonly REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly CORE_DIR="${REPO_ROOT}/core"
 readonly STAND_DIR="${STAND_DIR:-${TMPDIR:-/tmp}/commy-stand}"
-readonly HOST="${STAND_HOST:-10.0.2.2.nip.io}"
+readonly ISOLATED="${STAND_ISOLATED:-0}"
+case "${ISOLATED}" in
+  0) readonly HOST="${STAND_HOST:-10.0.2.2.nip.io}" ;;
+  1) readonly HOST="10.0.2.2" ;;
+  *) echo "STAND_ISOLATED must be 0 or 1." >&2; exit 1 ;;
+esac
 readonly SNI="stand.test"
 
 readonly UUID="4f6a3b2c-9d1e-4c5a-8b7f-0123456789ab"
@@ -121,6 +131,13 @@ xray_config() {
   local cert="${STAND_DIR}/cert.pem" key="${STAND_DIR}/key.pem"
   local reality="\"security\": \"reality\", \"realitySettings\": {\"target\": \"127.0.0.1:${DECOY_PORT}\", \"serverNames\": [\"${SNI}\"], \"privateKey\": \"${REALITY_PRIVATE}\", \"shortIds\": [\"${SHORT_ID}\"]}"
   local tls="\"security\": \"tls\", \"tlsSettings\": {\"certificates\": [{\"certificateFile\": \"${cert}\", \"keyFile\": \"${key}\"}]"
+  local fallback='{"tag":"direct","protocol":"freedom","settings":{"finalRules":[{"action":"allow"}]}}'
+  local fixture=''
+  if [[ "${ISOLATED}" == 1 ]]; then
+    # Xray uses its first outbound for any destination with no matching rule.
+    fallback='{"tag":"blocked","protocol":"blackhole"}'
+    fixture='"network":"tcp","port":"80",'
+  fi
   cat <<JSON
 { "log": {"loglevel": "info", "access": "${STAND_DIR}/xray-access.log", "error": "${STAND_DIR}/xray.log"},
   "inbounds": [
@@ -145,9 +162,9 @@ xray_config() {
       "settings": {"clients": [{"id": "${UUID}"}]},
       "streamSettings": {"network": "ws", "wsSettings": {"path": "/vm"}} }
   ],
-  "routing": {"rules": [{"type": "field", "ip": ["${BLOB_IP}"], "outboundTag": "blob"}]},
+  "routing": {"rules": [{"type": "field", "ip": ["${BLOB_IP}"], ${fixture}"outboundTag": "blob"}]},
   "outbounds": [
-    {"tag": "direct", "protocol": "freedom", "settings": {"finalRules": [{"action": "allow"}]}},
+    ${fallback},
     {"tag": "blob", "protocol": "freedom",
      "settings": {"redirect": "127.0.0.1:${BLOB_PORT}", "finalRules": [{"action": "allow"}]}}
   ] }
@@ -155,6 +172,12 @@ JSON
 }
 
 core_config() {
+  local fixture='"action":"route-options"' fallback=''
+  if [[ "${ISOLATED}" == 1 ]]; then
+    # Make the redirect terminal. The catch-all must never go direct.
+    fixture='"network":"tcp","port":80,"action":"route","outbound":"direct"'
+    fallback=', {"action":"reject"}'
+  fi
   local tls="\"tls\": {\"enabled\": true, \"server_name\": \"${SNI}\", \"alpn\": [\"h3\"], \"certificate_path\": \"${STAND_DIR}/cert.pem\", \"key_path\": \"${STAND_DIR}/key.pem\"}"
   cat <<JSON
 { "log": {"level": "info", "timestamp": true, "output": "${STAND_DIR}/core.log"},
@@ -164,8 +187,8 @@ core_config() {
     {"type": "tuic", "tag": "tuic", "listen": "127.0.0.1", "listen_port": 18451,
      "users": [{"uuid": "${UUID}", "password": "${PASSWORD}"}], "congestion_control": "bbr", ${tls}}
   ],
-  "route": {"rules": [{"ip_cidr": ["${BLOB_IP}/32"], "action": "route-options",
-                       "override_address": "127.0.0.1", "override_port": ${BLOB_PORT}}],
+  "route": {"rules": [{"ip_cidr": ["${BLOB_IP}/32"], ${fixture},
+                       "override_address": "127.0.0.1", "override_port": ${BLOB_PORT}}${fallback}],
             "final": "direct"},
   "outbounds": [{"type": "direct", "tag": "direct"}] }
 JSON
@@ -310,41 +333,6 @@ class Server(socketserver.ThreadingMixIn, socketserver.TCPServer):
     allow_reuse_address = True
 
 Server(("127.0.0.1", port), Handler).serve_forever()
-PY
-}
-
-blob_py() {
-  cat <<'PY'
-import hashlib, http.server, socketserver, sys, urllib.parse
-
-CHUNK = bytes(range(256)) * 4096  # 1 MiB, the same every time
-
-class Handler(http.server.BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"
-    def log_message(self, *args):
-        pass
-    def do_GET(self):
-        url = urllib.parse.urlparse(self.path)
-        mb = int(urllib.parse.parse_qs(url.query).get("mb", ["1"])[0])
-        if url.path == "/digest":
-            body = hashlib.sha256(CHUNK * mb).hexdigest().encode() + b"\n"
-            self.send_response(200)
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-            return
-        self.send_response(200)
-        self.send_header("Content-Type", "application/octet-stream")
-        self.send_header("Content-Length", str(len(CHUNK) * mb))
-        self.end_headers()
-        for _ in range(mb):
-            self.wfile.write(CHUNK)
-
-class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
-    daemon_threads = True
-    allow_reuse_address = True
-
-Server(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
 PY
 }
 
@@ -498,7 +486,7 @@ start() {
   xray_config > "${STAND_DIR}/xray.json"
   core_config > "${STAND_DIR}/core.json"
   panel_py > "${STAND_DIR}/panel.py"
-  blob_py > "${STAND_DIR}/blob.py"
+  cp "${REPO_ROOT}/scripts/stand_http.py" "${STAND_DIR}/blob.py" || die "could not stage the HTTP fixture."
   decoy_py > "${STAND_DIR}/decoy.py"
   door_py > "${STAND_DIR}/door.py"
 
@@ -528,6 +516,9 @@ start() {
     die "a server did not stay up; the lines above say which."
   fi
   say "Xray: $("${XRAY_BIN}" version | head -1)"
+  if [[ "${ISOLATED}" == 1 ]]; then
+    say "local fixture only. In Settings > Ping set http://${BLOB_IP}/generate_204"
+  fi
   say "up. In the emulator:"
   echo "    subscription   http://10.0.2.2:${PANEL_PORT}/sub/stand"
   echo "    with HWID      http://10.0.2.2:${PANEL_PORT}/sub/hwid-stand"
@@ -544,6 +535,11 @@ stop() {
   rm -f "${STAND_DIR}/pids"
   say "stopped"
 }
+
+# The contract tests source the configuration builders without starting servers.
+if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then
+  return 0
+fi
 
 case "${1:-}" in
   start) start ;;
