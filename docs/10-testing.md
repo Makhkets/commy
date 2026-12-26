@@ -69,6 +69,19 @@ packages/commy_config/test/fixtures/
 Use-case'ы против `FakeCoreClient` и фейковых репозиториев. Проверяются переходы
 состояний туннеля, обработка отказов, что `Result` не теряет ошибку.
 
+### Переводы
+
+В `melos run test` входит [проверка исходных словарей](../apps/commy/test/i18n/catalogue_test.dart).
+Она читает JSON до подстановки резервного языка в slang, сравнивает
+набор ключей и именованные параметры, проверяет наличие форм множественного
+числа для русского и английского. Примеры склонения проверяются отдельно
+в `counted_strings_test.dart`.
+
+В JVM-тестах [NativeStringsTest](../apps/commy/android/app/src/test/kotlin/dev/commy/app/NativeStringsTest.kt)
+проверяет подписи уведомлений, виджета и системных ярлыков. В обеих
+локалях должны совпадать ключи, позиции подстановок и размер массива
+единиц скорости. Название приложения помечено `translatable="false"`.
+
 ### Туннель Android — JVM, без устройства
 
 `apps/commy/android/app/src/test` — JUnit 4 на JVM, запуск
