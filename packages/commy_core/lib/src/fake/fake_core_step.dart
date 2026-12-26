@@ -17,6 +17,9 @@ enum FakeCoreStep {
   /// `select`.
   select,
 
+  /// `closeConnection`.
+  closeConnection,
+
   /// `urlTest`. Note that a *timeout* is not a failure — that is `null`, set
   /// through `FakeCoreClient.setLatency`.
   urlTest,

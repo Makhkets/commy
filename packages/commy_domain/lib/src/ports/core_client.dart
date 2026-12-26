@@ -40,6 +40,10 @@ abstract interface class CoreClient {
   /// Snapshots of the currently open connections.
   Stream<List<ConnectionInfo>> get connections;
 
+  /// Submits a request for the single live connection matching both [id]
+  /// and [start]. Returns false when that snapshot has already expired.
+  Future<bool> closeConnection({required String id, required DateTime start});
+
   /// Outbound groups the running core knows about.
   Future<List<ProxyGroup>> proxies();
 

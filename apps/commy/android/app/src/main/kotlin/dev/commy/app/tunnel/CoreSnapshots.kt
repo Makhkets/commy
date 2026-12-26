@@ -69,6 +69,10 @@ internal data class ConnectionRow(
     }
 }
 
+/** Reject missing or recycled keys, including default timestamps. */
+internal fun Map<String, ConnectionRow>.matchesLive(id: String, start: Long): Boolean =
+    id.isNotBlank() && start > 0L && get(id)?.start == start
+
 /**
  * libbox includes recent history as NEW events in a reset snapshot. A
  * nonzero ClosedAt on the connection itself is the only difference from a

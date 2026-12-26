@@ -74,6 +74,7 @@ export 'src/usecases/build_config_use_case.dart';
 export 'src/usecases/change_subscription_url_use_case.dart';
 export 'src/usecases/check_ip_use_case.dart';
 export 'src/usecases/check_reachability_use_case.dart';
+export 'src/usecases/close_connection_use_case.dart';
 export 'src/usecases/connect_use_case.dart';
 export 'src/usecases/diagnose_node_use_case.dart';
 export 'src/usecases/disconnect_use_case.dart';

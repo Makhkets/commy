@@ -21,6 +21,9 @@ abstract final class WireMethods {
   /// Points a group at one of its members. Argument: `{group, tag}`.
   static const String select = 'select';
 
+  /// Ends a matching connection. Argument: `{id, start}`. Returns a bool.
+  static const String closeConnection = 'closeConnection';
+
   /// Measures one outbound. Argument: `{tag, url, timeoutMs, group}`.
   static const String urlTest = 'urlTest';
 

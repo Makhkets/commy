@@ -95,6 +95,14 @@ internal class CoreMethodHandler(
             null
         }
 
+        Wire.Methods.CLOSE_CONNECTION -> {
+            val request = jsonArgument(call)
+            TunnelController.closeConnection(
+                id = request.getString(Wire.Keys.ID),
+                start = request.getLong(Wire.Keys.START),
+            )
+        }
+
         Wire.Methods.URL_TEST -> {
             val request = jsonArgument(call)
             val delay = TunnelController.urlTest(LiveProbe(request, DEFAULT_TIMEOUT_MS))
@@ -300,6 +308,7 @@ internal class CoreMethodHandler(
             Wire.Methods.STOP,
             Wire.Methods.RELOAD,
             Wire.Methods.SELECT,
+            Wire.Methods.CLOSE_CONNECTION,
             Wire.Methods.URL_TEST,
             Wire.Methods.PROXIES,
             Wire.Methods.VERSION,

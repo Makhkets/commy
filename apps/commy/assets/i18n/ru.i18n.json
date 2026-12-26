@@ -713,6 +713,13 @@
   },
 
   "diagnostics": {
+    "connectionEnd": "Завершить соединение",
+    "connectionConfirm": "Завершить",
+    "connectionQuestion": "Завершить соединение?",
+    "connectionWarning": "Передача данных с $host прервётся. Остальные соединения и туннель продолжат работать.",
+    "connectionEnded": "Соединение завершено",
+    "connectionRequested": "Запрос на завершение отправлен",
+    "connectionFailed": "Не удалось завершить соединение",
     "logsSaved": "Журнал сохранён",
     "copyFiltered": "Копировать отобранные строки",
     "selectionWarning": "В экспорт попадут только строки, прошедшие фильтр.",

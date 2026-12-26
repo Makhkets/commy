@@ -207,6 +207,9 @@ internal object TunnelController {
         running.reload(config)
     }
 
+    suspend fun closeConnection(id: String, start: Long): Boolean =
+        service?.closeConnection(id, start) ?: false
+
     suspend fun select(group: String, tag: String) {
         val running = service ?: throw notRunning("select")
         running.select(group, tag)

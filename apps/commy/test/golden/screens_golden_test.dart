@@ -174,26 +174,47 @@ void main() {
     ],
   );
   final captured = DateTime(2026, 8, 4, 12);
-  screenGolden(
+  final capturedFlow = connectionFixtures().first.copyWith(
+        rule: 'domain_suffix=example.org && network=udp',
+        start: captured.subtract(const Duration(minutes: 2, seconds: 12)),
+      );
+  for (final name in [
     'connection_details',
-    size: const Size(390, 650),
-    screen: Scaffold(
-      body: Align(
-        alignment: Alignment.bottomCenter,
-        child: CommySheetSurface(
-          title: Translations().diagnostics.connectionTitle,
-          child: ConnectionSheet(
-            connection: connectionFixtures().first.copyWith(
-                  rule: 'domain_suffix=example.org && network=udp',
-                  start: captured
-                      .subtract(const Duration(minutes: 2, seconds: 12)),
-                ),
-            captured: captured,
+    'connection_confirm',
+    'connection_ended',
+  ]) {
+    final confirm = name == 'connection_confirm';
+    screenGolden(
+      name,
+      size: const Size(390, 720),
+      includeOverlay: confirm,
+      status: TunnelStatus.connected(since: anchor, nodeId: 'sub-1-1'),
+      extra: [
+        connectionsProvider.overrideWith(
+          (_) => Stream.value([if (name != 'connection_ended') capturedFlow]),
+        ),
+      ],
+      screen: Scaffold(
+        body: Align(
+          alignment: Alignment.bottomCenter,
+          child: CommySheetSurface(
+            title: Translations().diagnostics.connectionTitle,
+            child: ConnectionSheet(
+              connection: capturedFlow,
+              captured: captured,
+            ),
           ),
         ),
       ),
-    ),
-  );
+      act: confirm
+          ? (tester) async {
+              await tester
+                  .tap(find.text(Translations().diagnostics.connectionEnd));
+              await tester.pumpAndSettle();
+            }
+          : null,
+    );
+  }
 
   screenGolden(
     'home_first_run',

@@ -152,6 +152,18 @@ internal class CoreEventBridge(
 
     fun proxies(): String = CoreSnapshots.encodeGroups(lastGroups)
 
+    /** The detail sheet may have stayed open across a disconnect or a stream reset. */
+    suspend fun closeConnection(id: String, start: Long): Boolean = withContext(Dispatchers.IO) {
+        val client = connectionsClient ?: return@withContext false
+        val live = synchronized(connections) { connections.matchesLive(id, start) }
+        if (!live || connectionsClient !== client || closing.get()) return@withContext false
+        // Do not hold the events lock over an RPC. The close itself produces
+        // a removal event, and only that event may remove the current row.
+        runCatching { client.closeConnection(id) }
+            .getOrElse { throw WireException.from(Wire.Errors.UNKNOWN, it) }
+        true
+    }
+
     /** Points a group at one of its members, without touching the tunnel. */
     suspend fun select(group: String, tag: String) {
         val client = groupClient ?: throw notRunning()

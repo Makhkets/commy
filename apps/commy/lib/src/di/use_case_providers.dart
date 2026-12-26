@@ -222,6 +222,11 @@ final restoreBackupUseCaseProvider = Provider<RestoreBackupUseCase>((ref) {
   );
 });
 
+/// Ends one flow without changing the route or disconnecting the tunnel.
+final closeConnectionUseCaseProvider = Provider<CloseConnectionUseCase>((ref) {
+  return CloseConnectionUseCase(core: ref.watch(coreClientProvider));
+});
+
 /// Switches the outbound inside a running core.
 ///
 /// Deliberately not stop-then-start: restarting drops every open connection,

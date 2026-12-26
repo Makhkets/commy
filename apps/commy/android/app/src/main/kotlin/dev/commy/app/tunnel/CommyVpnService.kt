@@ -313,6 +313,9 @@ class CommyVpnService : VpnService(), CommandServerHandler {
         }
     }
 
+    internal suspend fun closeConnection(id: String, start: Long): Boolean =
+        bridge?.closeConnection(id, start) ?: false
+
     internal suspend fun select(group: String, tag: String) {
         requireBridge().select(group, tag)
     }

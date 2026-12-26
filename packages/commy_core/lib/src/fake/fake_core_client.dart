@@ -107,6 +107,7 @@ class FakeCoreClient implements CoreClient {
   int _random;
   int _uplinkTotal = 0;
   int _downlinkTotal = 0;
+  List<ConnectionInfo> _lastConnections = const [];
   int _ticks = 0;
   bool _running = false;
   bool _disposed = false;
@@ -157,8 +158,7 @@ class FakeCoreClient implements CoreClient {
   Stream<LogLine> get logs => _logsController.stream;
 
   @override
-  Stream<List<ConnectionInfo>> get connections =>
-      _connectionsController.stream;
+  Stream<List<ConnectionInfo>> get connections => _connectionsController.stream;
 
   /// Makes [step] throw [failure] until [succeedOn] or [clearFailures].
   ///
@@ -271,11 +271,27 @@ class FakeCoreClient implements CoreClient {
   }
 
   @override
+  Future<bool> closeConnection({
+    required String id,
+    required DateTime start,
+  }) async {
+    _guard(FakeCoreStep.closeConnection);
+    if (!_running) return false;
+    final retained = [
+      for (final row in _lastConnections)
+        if (row.id != id || !row.start.isAtSameMomentAs(start)) row,
+    ];
+    if (retained.length == _lastConnections.length) return false;
+    _lastConnections = List.unmodifiable(retained);
+    _connectionsController.add(_lastConnections);
+    return true;
+  }
+
+  @override
   Future<Duration?> urlTest(String tag, Uri probe) async {
     _guard(FakeCoreStep.urlTest);
     _requireRunning();
-    final measured =
-        _latencies.containsKey(tag) ? _latencies[tag] : _latency;
+    final measured = _latencies.containsKey(tag) ? _latencies[tag] : _latency;
     _note(
       LogLevel.debug,
       'urltest $tag via ${probe.host}: '
@@ -447,7 +463,8 @@ class FakeCoreClient implements CoreClient {
     }
     _note(LogLevel.debug, _sampleMessages[_ticks % _sampleMessages.length]);
     if (!_connectionsController.isClosed) {
-      _connectionsController.add(_snapshot());
+      _lastConnections = List.unmodifiable(_snapshot());
+      _connectionsController.add(_lastConnections);
     }
   }
 
@@ -462,8 +479,7 @@ class FakeCoreClient implements CoreClient {
           rule: index.isEven
               ? 'geosite:private → direct'
               : 'default → ${SwitchNodeUseCase.defaultGroupTag}',
-          outbound:
-              index.isEven ? 'direct' : SwitchNodeUseCase.defaultGroupTag,
+          outbound: index.isEven ? 'direct' : SwitchNodeUseCase.defaultGroupTag,
           uploadTotal: _uplinkTotal ~/ count,
           downloadTotal: _downlinkTotal ~/ count,
           start: now.subtract(Duration(seconds: index * 7 + 3)),
@@ -515,6 +531,7 @@ class FakeCoreClient implements CoreClient {
   }
 
   void _cancelTimers() {
+    _lastConnections = const [];
     _startTimer?.cancel();
     _checkTimer?.cancel();
     _stopTimer?.cancel();

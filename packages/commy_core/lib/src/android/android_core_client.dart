@@ -62,8 +62,7 @@ class AndroidCoreClient implements CoreClient {
   static const String logTag = 'core.android';
 
   static const MethodChannel _method = MethodChannel(WireChannels.method);
-  static const EventChannel _statusChannel =
-      EventChannel(WireChannels.status);
+  static const EventChannel _statusChannel = EventChannel(WireChannels.status);
   static const EventChannel _trafficChannel =
       EventChannel(WireChannels.traffic);
   static const EventChannel _logsChannel = EventChannel(WireChannels.logs);
@@ -139,6 +138,21 @@ class AndroidCoreClient implements CoreClient {
       WireMethods.select,
       SelectCodec.encodeRequest(group: group, tag: tag),
     );
+  }
+
+  @override
+  Future<bool> closeConnection({
+    required String id,
+    required DateTime start,
+  }) async {
+    final raw = await _invoke(
+      WireMethods.closeConnection,
+      ConnectionInfoCodec.encodeClose(id: id, start: start),
+    );
+    return _read(WireMethods.closeConnection, () {
+      if (raw is bool) return raw;
+      throw const WireFormatException('closeConnection result');
+    });
   }
 
   @override
@@ -288,9 +302,8 @@ class AndroidCoreClient implements CoreClient {
               }
             },
             handleError: (error, stackTrace, sink) {
-              final failure =
-                  WireFailureMapper.fromError(error, stackTrace) ??
-                      const HelperUnavailableFailure();
+              final failure = WireFailureMapper.fromError(error, stackTrace) ??
+                  const HelperUnavailableFailure();
               _logger?.warn('$what: ${failure.code}', tag: logTag);
               if (onError != null) {
                 onError(failure, sink);

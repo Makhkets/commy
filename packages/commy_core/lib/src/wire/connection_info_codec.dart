@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:commy_core/src/wire/wire_json.dart';
 import 'package:commy_core/src/wire/wire_keys.dart';
 import 'package:commy_domain/commy_domain.dart';
@@ -14,6 +16,13 @@ import 'package:commy_domain/commy_domain.dart';
 /// host going out through that outbound — while a dropped snapshot answers
 /// nothing.
 abstract final class ConnectionInfoCodec {
+  /// Only the flow key crosses back to the service, never its destination.
+  static String encodeClose({required String id, required DateTime start}) =>
+      jsonEncode({
+        WireKeys.id: id,
+        WireKeys.start: start.millisecondsSinceEpoch,
+      });
+
   /// Transport assumed when the core did not say.
   static const String defaultNetwork = 'tcp';
 

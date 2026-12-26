@@ -49,7 +49,8 @@ void main() {
       ]);
     });
 
-    test('answers a new subscriber with the current state, like the '
+    test(
+        'answers a new subscriber with the current state, like the '
         'native side does on onListen', () async {
       final client = build();
       addTearDown(client.dispose);
@@ -129,6 +130,33 @@ void main() {
     });
   });
 
+  test('closing one flow preserves its peer and the running tunnel', () async {
+    final client = build();
+    addTearDown(client.dispose);
+    final pair = client.connections.firstWhere((rows) => rows.length >= 2);
+    await client.start(config);
+    final rows = await pair;
+    final target = rows.first;
+    final close = CloseConnectionUseCase(core: client);
+    final stale = await close(
+      target.copyWith(start: target.start.subtract(const Duration(seconds: 1))),
+    );
+    expect(stale.valueOrNull, isFalse);
+    final after = client.connections.first;
+    expect((await close(target)).valueOrNull, isTrue);
+    expect(await after, rows.skip(1));
+    expect((await close(target)).valueOrNull, isFalse);
+    expect(client.isRunning, isTrue);
+    expect(client.stopCalls, 0);
+    expect(client.reloadCalls, 0);
+    client.failOn(
+      FakeCoreStep.closeConnection,
+      const CoreCrashedFailure('test'),
+    );
+    expect((await close(target)).failureOrNull, isA<CoreCrashedFailure>());
+    expect((await close(target.copyWith(id: ' '))).valueOrNull, isFalse);
+  });
+
   group('FakeCoreClient failure injection', () {
     test('a declined VPN prompt survives as a typed failure', () async {
       final client = build()
@@ -174,6 +202,10 @@ void main() {
               FakeCoreStep.stop => client.stop(),
               FakeCoreStep.reload => client.reload(config),
               FakeCoreStep.select => client.select('proxy', 'node-alpha'),
+              FakeCoreStep.closeConnection => client.closeConnection(
+                  id: 'flow',
+                  start: DateTime.utc(2026),
+                ),
               FakeCoreStep.urlTest =>
                 client.urlTest('node-alpha', Uri.parse('http://x/')),
               FakeCoreStep.proxies => client.proxies(),

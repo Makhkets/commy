@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:commy/gen/strings.g.dart';
+import 'package:commy/src/di/use_case_providers.dart';
 import 'package:commy/src/screens/diagnostics/connection_sheet.dart';
 import 'package:commy/src/screens/diagnostics/connections_screen.dart';
 import 'package:commy/src/state/tunnel_controller.dart';
@@ -27,6 +28,7 @@ void main() {
     List<ProxyNode> nodes = const [],
     Stream<List<ConnectionInfo>>? samples,
     Stream<TunnelStatus>? status,
+    CoreClient? core,
   }) async {
     tester.view
       ..physicalSize = size
@@ -45,6 +47,10 @@ void main() {
           child: const ConnectionsScreen(),
         ),
         extra: [
+          if (core != null)
+            closeConnectionUseCaseProvider.overrideWithValue(
+              CloseConnectionUseCase(core: core),
+            ),
           connectionsProvider.overrideWith(
             (_) => samples ?? Stream.value(entries),
           ),
@@ -114,6 +120,87 @@ void main() {
     }
   });
 
+  Future<void> startClosing(WidgetTester tester) async {
+    await tester.tap(find.text(entries.first.host));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text(labels.connectionEnd));
+    await tester.tap(find.text(labels.connectionEnd));
+    await tester.pumpAndSettle();
+    expect(find.text(labels.connectionQuestion), findsOneWidget);
+    expect(
+      find.text(labels.connectionWarning(host: entries.first.host)),
+      findsOneWidget,
+    );
+  }
+
+  testWidgets('one confirmation targets only the captured socket',
+      (tester) async {
+    final core = _FlowCore();
+    await pump(tester, core: core);
+    await startClosing(tester);
+    expect(core.requests, isEmpty);
+    await tester.tap(find.text(t.common.cancel));
+    await tester.pumpAndSettle();
+    expect(core.requests, isEmpty);
+    expect(find.byType(ConnectionSheet), findsOneWidget);
+    await tester.tap(find.text(labels.connectionEnd));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(labels.connectionConfirm));
+    await tester.pumpAndSettle();
+    expect(core.requests, [(entries.first.id, entries.first.start)]);
+    expect(find.text(labels.connectionRequested), findsOneWidget);
+    expect(find.text(labels.connectionEnd), findsNothing);
+    expect(find.byType(ConnectionSheet), findsOneWidget);
+  });
+
+  testWidgets('a replacement while confirming cannot inherit the action',
+      (tester) async {
+    final samples = StreamController<List<ConnectionInfo>>();
+    addTearDown(samples.close);
+    final core = _FlowCore();
+    await pump(tester, core: core, samples: samples.stream);
+    samples.add(entries);
+    await settle(tester);
+    await startClosing(tester);
+    samples.add([
+      entries.first.copyWith(
+        start: entries.first.start.add(const Duration(seconds: 1)),
+      ),
+    ]);
+    await settle(tester);
+    await tester.tap(find.text(labels.connectionConfirm));
+    await tester.pumpAndSettle();
+    expect(core.requests, isEmpty);
+    expect(find.text(labels.connectionEnded), findsOneWidget);
+    expect(find.text(labels.connectionEnd), findsNothing);
+  });
+
+  testWidgets('a closed flow reported by the service stays read-only',
+      (tester) async {
+    final core = _FlowCore()..exists = false;
+    await pump(tester, core: core);
+    await startClosing(tester);
+    await tester.tap(find.text(labels.connectionConfirm));
+    await tester.pumpAndSettle();
+    expect(core.requests, hasLength(1));
+    expect(find.text(labels.connectionEnded), findsOneWidget);
+    expect(find.text(labels.connectionEnd), findsNothing);
+    expect(find.text(labels.connectionRequested), findsNothing);
+  });
+
+  testWidgets('a service failure keeps the action available for retry',
+      (tester) async {
+    final core = _FlowCore()..fail = true;
+    await pump(tester, core: core);
+    await startClosing(tester);
+    await tester.tap(find.text(labels.connectionConfirm));
+    await settle(tester);
+    expect(core.requests, hasLength(1));
+    expect(find.text(labels.connectionFailed), findsOneWidget);
+    expect(find.text(labels.connectionEnd), findsOneWidget);
+    expect(find.text(labels.connectionRequested), findsNothing);
+  });
+
   testWidgets('the detail snapshot survives a disappearing connection',
       (tester) async {
     final snapshots = StreamController<List<ConnectionInfo>>();
@@ -176,4 +263,23 @@ void main() {
     expect(find.byType(ConnectionSheet), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+}
+
+class _FlowCore implements CoreClient {
+  final requests = <(String, DateTime)>[];
+  bool fail = false;
+  bool exists = true;
+
+  @override
+  Future<bool> closeConnection({
+    required String id,
+    required DateTime start,
+  }) async {
+    requests.add((id, start));
+    if (fail) throw StateError('Test service is unavailable');
+    return exists;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError();
 }

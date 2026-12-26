@@ -9,6 +9,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -20,6 +22,24 @@ import org.junit.Test
  * with the tunnel down the tab showed a skeleton for good.
  */
 class ConnectionsTableTest {
+
+    @Test
+    fun `an end request matches one live flow and its opening time only`() {
+        val row = ConnectionRow("first", "example.net", "", "direct", 10, 20, 42, "tcp")
+        val table = linkedMapOf(row.id to row, "second" to row.copy(id = "second"))
+        assertTrue(table.matchesLive("first", 42))
+        assertFalse(table.matchesLive("first", 41))
+        assertFalse(table.matchesLive("unknown", 42))
+        table["first"] = row.copy(start = 43)
+        assertFalse(table.matchesLive("first", 42))
+        assertTrue(table.matchesLive("second", 42))
+        table.remove("second")
+        assertFalse(table.matchesLive("second", 42))
+        table[""] = row.copy(id = "")
+        assertFalse(table.matchesLive("", 42))
+        table["first"] = row.copy(start = 0)
+        assertFalse(table.matchesLive("first", 0))
+    }
 
     @Test
     fun `a reset snapshot skips recent history before reading any destination`() {

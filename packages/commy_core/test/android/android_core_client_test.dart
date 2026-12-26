@@ -76,6 +76,30 @@ void main() {
       );
     });
 
+    test('closeConnection sends only the live key and opening time', () async {
+      final client = AndroidCoreClient();
+      final start = DateTime.utc(2026, 12, 14, 8, 24, 31, 123);
+      for (final answer in [true, false]) {
+        answers[WireMethods.closeConnection] = answer;
+        final applied =
+            await client.closeConnection(id: 'flow-42', start: start);
+        expect(applied, answer);
+        expect(calls.last.method, WireMethods.closeConnection);
+        expect(jsonDecode(calls.last.arguments as String), {
+          'id': 'flow-42',
+          'start': start.millisecondsSinceEpoch,
+        });
+      }
+    });
+
+    test('a malformed close result never implies success', () async {
+      answers[WireMethods.closeConnection] = 'true';
+      await expectLater(
+        AndroidCoreClient().closeConnection(id: 'a', start: DateTime.utc(2026)),
+        throwsA(isA<CoreClientException>()),
+      );
+    });
+
     test('urlTest sends the probe and reads the delay back', () async {
       answers[WireMethods.urlTest] = '{"delayMs":137}';
 
@@ -384,8 +408,7 @@ void main() {
     });
 
     test('reads a connections snapshot whole', () async {
-      const payload =
-          '[{"id":"c-1", "host":"example.com:443", '
+      const payload = '[{"id":"c-1", "host":"example.com:443", '
           '"rule":"geosite:ru → direct", "outbound":"direct", '
           '"up":1024, "down":8192, '
           '"start":1754280000000, "network":"tcp"}]';

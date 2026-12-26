@@ -77,6 +77,7 @@ internal object Wire {
         const val STOP = "stop"
         const val RELOAD = "reload"
         const val SELECT = "select"
+        const val CLOSE_CONNECTION = "closeConnection"
         const val URL_TEST = "urlTest"
         const val PROXIES = "proxies"
         const val VERSION = "version"

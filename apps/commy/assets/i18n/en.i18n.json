@@ -683,6 +683,13 @@
   },
 
   "diagnostics": {
+    "connectionEnd": "End connection",
+    "connectionConfirm": "End connection",
+    "connectionQuestion": "End this connection?",
+    "connectionWarning": "Data transfer with $host will stop. Other connections and the tunnel will stay active.",
+    "connectionEnded": "Connection ended",
+    "connectionRequested": "Close request sent",
+    "connectionFailed": "Could not end the connection",
     "logsSaved": "Logs saved",
     "copyFiltered": "Copy matching lines",
     "selectionWarning": "Only matching lines will be exported.",
