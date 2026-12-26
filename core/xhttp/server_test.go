@@ -151,6 +151,7 @@ func (s *fakeXray) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := session.queue.pushPacket(number, payload); err != nil {
+			s.t.Logf("fakeXray: packet %d rejected: %v", number, err)
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
@@ -369,17 +370,24 @@ func (c *serverConn) Close() error {
 	return nil
 }
 
-// reorderQueue hands the upload to the proxied connection in sequence order,
-// whatever order the packets arrived in.
+type queuedPacket struct {
+	seq     uint64
+	payload []byte
+}
+
+// reorderQueue models the two limits in Xray's splithttp/upload_queue.go.
+// A slow reader fills the incoming queue and blocks further posts. Only an
+// unresolved sequence gap can overflow the separate reassembly buffer.
 type reorderQueue struct {
-	mu      sync.Mutex
-	changed *sync.Cond
-	packets map[uint64][]byte
-	next    uint64
-	current *bytes.Reader
-	stream  io.Reader
-	streamD chan struct{}
-	closed  bool
+	mu       sync.Mutex
+	changed  *sync.Cond
+	incoming []queuedPacket
+	packets  map[uint64][]byte
+	next     uint64
+	current  *bytes.Reader
+	stream   io.Reader
+	streamD  chan struct{}
+	closed   bool
 }
 
 const maxBufferedPosts = 30
@@ -393,13 +401,13 @@ func newReorderQueue() *reorderQueue {
 func (q *reorderQueue) pushPacket(seq uint64, payload []byte) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	for len(q.incoming) >= maxBufferedPosts && !q.closed {
+		q.changed.Wait()
+	}
 	if q.closed {
 		return io.ErrClosedPipe
 	}
-	if len(q.packets) > maxBufferedPosts {
-		return fmt.Errorf("too many buffered posts")
-	}
-	q.packets[seq] = payload
+	q.incoming = append(q.incoming, queuedPacket{seq: seq, payload: payload})
 	q.changed.Broadcast()
 	return nil
 }
@@ -446,7 +454,24 @@ func (q *reorderQueue) Read(b []byte) (int, error) {
 			q.mu.Unlock()
 			return 0, io.EOF
 		}
-		q.changed.Wait()
+		if len(q.incoming) == 0 {
+			q.changed.Wait()
+			continue
+		}
+		p := q.incoming[0]
+		q.incoming[0] = queuedPacket{}
+		q.incoming = q.incoming[1:]
+		q.changed.Broadcast()
+		if p.seq < q.next {
+			continue
+		}
+		q.packets[p.seq] = p.payload
+		if p.seq != q.next && len(q.packets) > maxBufferedPosts {
+			q.closed = true
+			next := q.next
+			q.mu.Unlock()
+			return 0, fmt.Errorf("reassembly buffer full waiting for packet %d", next)
+		}
 	}
 }
 
