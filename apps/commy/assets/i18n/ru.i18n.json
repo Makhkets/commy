@@ -708,6 +708,14 @@
   },
 
   "diagnostics": {
+    "copyFiltered": "Копировать отобранные строки",
+    "selectionWarning": "В файл попадут только строки, прошедшие фильтр.",
+    "shareFailed": "Не удалось открыть меню отправки",
+    "findInConfig": "Найти в конфигурации",
+    "matchPosition": "$current из $total",
+    "previousMatch": "Предыдущее совпадение",
+    "nextMatch": "Следующее совпадение",
+    "closeSearch": "Закрыть поиск",
     "findConnection": "Адрес, сеть или правило",
     "connectionCount": "Открыто $count",
     "connectionMatches": "Найдено $shown из $total",

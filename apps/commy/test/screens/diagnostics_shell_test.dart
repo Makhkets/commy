@@ -214,6 +214,31 @@ void main() {
     });
   }
 
+  testWidgets('large text opens a list of complete tab names', (tester) async {
+    tester.view
+      ..physicalSize = const Size(320, 568)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await pumpScreen(
+      tester,
+      const MediaQuery(
+        data: MediaQueryData(
+          size: Size(320, 568),
+          textScaler: TextScaler.linear(2),
+        ),
+        child: ConfigScreen(),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.byIcon(CommyIcons.chevronDown), findsOneWidget);
+    await tester.tap(find.text(t.diagnostics.config));
+    await settle(tester);
+    for (final tab in tabs) {
+      expect(find.text(tab.label), findsWidgets);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('exactly one segment is marked, and it is the live one',
       (tester) async {
     await pumpScreen(tester, const ConfigScreen());

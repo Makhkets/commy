@@ -2,6 +2,7 @@ import 'package:commy/gen/strings.g.dart';
 import 'package:commy/src/di/infrastructure_providers.dart';
 import 'package:commy/src/i18n/translations_locale.dart';
 import 'package:commy/src/screens/diagnostics/config_screen.dart';
+import 'package:commy/src/screens/diagnostics/config_viewer.dart';
 import 'package:commy/src/screens/diagnostics/connections_screen.dart';
 import 'package:commy/src/screens/diagnostics/logs_screen.dart';
 import 'package:commy/src/screens/diagnostics/stats_screen.dart';
@@ -167,6 +168,11 @@ void main() {
       // The same lines, not the same count of lines shifted by two.
       expect(onScreen(), before);
 
+      await tapCopy(tester);
+      expect(harness.clipboard.text, contains('line 79'));
+      expect(harness.clipboard.text, isNot(contains('line 80')));
+      await expireToast(tester);
+
       await tester.tap(find.text(t.diagnostics.toLatest(count: 2)));
       await tester.pumpAndSettle();
       expect(find.textContaining('line 81'), findsOneWidget);
@@ -221,6 +227,71 @@ void main() {
       expect(toast(tester).tone, CommyTone.neutral);
       expect(harness.clipboard.text, isNull, reason: 'nothing to copy');
       await expireToast(tester);
+    });
+
+    testWidgets(
+        'copy respects level, tag and text filters even with no matches',
+        (tester) async {
+      await harness.logRepository.appendAll([
+        LogLine(
+          level: LogLevel.warn,
+          message: 'connection failed',
+          tag: 'Outbound',
+          at: CommyTestHarness.now,
+        ),
+        LogLine(
+          level: LogLevel.info,
+          message: 'a harmless outbound line',
+          at: CommyTestHarness.now,
+        ),
+        LogLine(
+          level: LogLevel.error,
+          message: 'another error',
+          at: CommyTestHarness.now,
+        ),
+      ]);
+      await pump(tester, const LogsScreen());
+      await tester.tap(find.text('WARN'));
+      await tester.enterText(find.byType(SearchField), 'outBOUND');
+      await settle(tester);
+      await tapCopy(tester);
+      final previous = harness.clipboard.text;
+      expect(previous, contains('connection failed'));
+      expect(previous, isNot(contains('harmless')));
+      expect(previous, isNot(contains('another error')));
+      await expireToast(tester);
+
+      await tester.enterText(find.byType(SearchField), 'nonexistent');
+      await settle(tester);
+      await tapCopy(tester);
+      expect(toast(tester).message, t.diagnostics.logsFiltered);
+      expect(harness.clipboard.text, previous);
+      await expireToast(tester);
+    });
+
+    testWidgets('a compact window keeps search and export usable',
+        (tester) async {
+      tester.view
+        ..physicalSize = const Size(540, 320)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await fillLog(80);
+      await pump(tester, const LogsScreen());
+      await tester.enterText(find.byType(SearchField), 'line 6');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 160);
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      expect(find.byType(SearchField), findsOneWidget);
+      expect(find.byIcon(CommyIcons.externalLink), findsOneWidget);
+      tester.view.resetViewInsets();
+      await settle(tester);
+      await tester.tap(find.byIcon(CommyIcons.externalLink));
+      await settle(tester);
+      expect(find.text(t.diagnostics.exportWarning.title), findsOneWidget);
+      expect(
+        find.textContaining(t.diagnostics.selectionWarning),
+        findsOneWidget,
+      );
     });
 
     testWidgets('a clipboard that refuses is not reported as a success',
@@ -523,6 +594,84 @@ void main() {
     expect(empty.message, 'REALITY public key must be 32 bytes');
     expect(empty.actionLabel, t.error.openLogs);
     expect(empty.onAction, isNotNull);
+  });
+
+  Finder icon(IconData glyph) => find.byWidgetPredicate(
+        (widget) => widget is CommyIconButton && widget.icon == glyph,
+      );
+
+  testWidgets('config search jumps both ways and treats punctuation literally',
+      (tester) async {
+    tester.view
+      ..physicalSize = const Size(390, 650)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final document = [
+      'needle[0] first',
+      ...List.filled(90, 'a normal line'),
+      '${'wide ' * 60}Needle[0] second',
+    ].join('\n');
+    await pump(tester, ConfigViewer(text: document, onCopy: () {}));
+    await tester.tap(icon(CommyIcons.search));
+    await settle(tester);
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(SearchField),
+        matching: find.byType(EditableText),
+      ),
+      'needle[0]',
+    );
+    await settle(tester);
+    expect(
+      find.text(t.diagnostics.matchPosition(current: 1, total: 2)),
+      findsOneWidget,
+    );
+    await tester.tap(icon(CommyIcons.chevronUp));
+    await settle(tester);
+    expect(
+      find.text(t.diagnostics.matchPosition(current: 2, total: 2)),
+      findsOneWidget,
+    );
+    final moved = tester
+        .stateList<ScrollableState>(find.byType(Scrollable))
+        .where((scroll) => scroll.position.pixels > 0);
+    expect(
+      moved.map((scroll) => scroll.position.axis),
+      containsAll(Axis.values),
+    );
+    await tester.tap(icon(CommyIcons.chevronDown));
+    await settle(tester);
+    expect(
+      find.text(t.diagnostics.matchPosition(current: 1, total: 2)),
+      findsOneWidget,
+    );
+    await tester.tap(icon(CommyIcons.chevronLeft));
+    await settle(tester);
+    expect(find.byType(SearchField), findsNothing);
+    expect(find.byType(SelectableText), findsOneWidget);
+  });
+
+  testWidgets('config search never indexes the raw credentials',
+      (tester) async {
+    await pump(tester, const ConfigScreen());
+    final container = await buildConfig(tester);
+    await tester.tap(icon(CommyIcons.search));
+    await settle(tester);
+    final input = find.descendant(
+      of: find.byType(SearchField),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(input, '11111111-2222-3333-4444-555555555555');
+    await settle(tester);
+    expect(find.text(t.diagnostics.logsFiltered), findsOneWidget);
+    await tester.enterText(input, 'outbounds');
+    await settle(tester);
+    expect(find.text(t.diagnostics.logsFiltered), findsNothing);
+    await tapCopy(tester);
+    expect(harness.clipboard.text, contains('[redacted]'));
+    expect(harness.clipboard.text, contains('outbounds'));
+    await expireToast(tester);
+    await stopTunnel(tester, container);
   });
 
   testWidgets('config: copying says it happened, and copies the redacted text',

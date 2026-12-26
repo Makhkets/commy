@@ -35,6 +35,11 @@ class _LogsScreenState extends ConsumerState<LogsScreen> {
   final TextEditingController _search = TextEditingController();
   LogLevel? _minimum;
   String _query = '';
+  var _body = GlobalKey<_LogBodyState>();
+
+  // Capture what was on screen at the tap, including a paused view. The
+  // repository still applies the stricter export rules to this snapshot.
+  List<LogLine> get _selection => _body.currentState?.visible ?? const [];
 
   @override
   void dispose() {
@@ -53,79 +58,132 @@ class _LogsScreenState extends ConsumerState<LogsScreen> {
       actions: <Widget>[
         CommyIconButton(
           icon: CommyIcons.copy,
-          semanticLabel: t.a11y.copyLogs,
-          tooltip: t.diagnostics.copy,
+          semanticLabel:
+              _isFiltered ? t.diagnostics.copyFiltered : t.a11y.copyLogs,
+          tooltip:
+              _isFiltered ? t.diagnostics.copyFiltered : t.diagnostics.copy,
           onPressed: () => unawaited(_copy(context)),
         ),
         CommyIconButton(
           icon: CommyIcons.delete,
           semanticLabel: t.diagnostics.clear,
           tooltip: t.diagnostics.clear,
-          onPressed: () => unawaited(
-            ref.read(logRepositoryProvider).clear(),
-          ),
+          onPressed: () => unawaited(_clear(context)),
         ),
       ],
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Padding(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          const tap = CommySizes.minTapTarget;
+          final scale = MediaQuery.textScalerOf(context);
+          final large = scale.scale(tap) > tap * 1.5;
+          final compact = constraints.maxHeight < tap * (large ? 10 : 8);
+          final showLevels = constraints.maxHeight >= tap * 3;
+          final gap = compact ? spacing.s1 : spacing.s3;
+          final search = Padding(
             padding: EdgeInsets.symmetric(horizontal: spacing.s4),
-            child: SearchField(
-              controller: _search,
-              hintText: t.common.search,
-              clearSemanticLabel: t.a11y.clearField,
-              onChanged: (value) => setState(() => _query = value.trim()),
-              onClear: () => setState(() {
-                _search.clear();
-                _query = '';
-              }),
+            child: Row(
+              children: [
+                Expanded(
+                  child: SearchField(
+                    controller: _search,
+                    hintText: t.common.search,
+                    clearSemanticLabel: t.a11y.clearField,
+                    onChanged: (value) => _filterBy(_minimum, value),
+                    onClear: () {
+                      _search.clear();
+                      _filterBy(_minimum, '');
+                    },
+                  ),
+                ),
+                if (compact)
+                  CommyIconButton(
+                    icon: CommyIcons.externalLink,
+                    semanticLabel: t.diagnostics.export,
+                    tooltip: t.diagnostics.export,
+                    onPressed: () => unawaited(_export(context)),
+                  ),
+              ],
             ),
-          ),
-          SizedBox(height: spacing.s3),
-          _LevelFilter(
-            selected: _minimum,
-            onChanged: (level) => setState(() => _minimum = level),
-          ),
-          SizedBox(height: spacing.s3),
-          Expanded(
-            child: AsyncSection<List<LogLine>>(
-              value: lines,
-              skeleton: const ListSkeleton(rows: 8),
-              builder: (context, all) => _LogBody(
-                // A new filter is a new list, not more of the one being read:
-                // the pause starts over with it.
-                key: ValueKey<(LogLevel?, String)>((_minimum, _query)),
-                lines: _filter(all),
-                isFiltered: _isFiltered,
-                onResetFilters: _resetFilters,
-                onConnect: () => context.go(AppRoutes.home),
+          );
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: constraints.maxHeight),
+                child: SingleChildScrollView(primary: false, child: search),
               ),
-            ),
-          ),
-          _RedactionNotice(onExport: () => unawaited(_export(context))),
-        ],
+              if (showLevels) ...[
+                SizedBox(height: gap),
+                _LevelFilter(
+                  selected: _minimum,
+                  onChanged: (level) => _filterBy(level, _query),
+                ),
+                SizedBox(height: gap),
+              ],
+              Expanded(
+                child: AsyncSection<List<LogLine>>(
+                  value: lines,
+                  skeleton: const ListSkeleton(rows: 8),
+                  builder: (context, all) => _LogBody(
+                    key: _body,
+                    lines: _filter(all),
+                    isFiltered: _isFiltered,
+                    onResetFilters: _resetFilters,
+                    onConnect: () => context.go(AppRoutes.home),
+                  ),
+                ),
+              ),
+              if (!compact)
+                _RedactionNotice(onExport: () => unawaited(_export(context))),
+            ],
+          );
+        },
       ),
     );
   }
 
   bool get _isFiltered => _minimum != null || _query.isNotEmpty;
 
-  void _resetFilters() => setState(() {
-        _search.clear();
-        _query = '';
-        _minimum = null;
-      });
+  void _filterBy(LogLevel? minimum, String text) {
+    final query = text.trim();
+    if (query == _query && minimum == _minimum) return;
+    setState(() {
+      _query = query;
+      _minimum = minimum;
+      // Changing filters also leaves a paused view and resets the scroll.
+      _body = GlobalKey<_LogBodyState>();
+    });
+  }
+
+  void _resetFilters() {
+    _search.clear();
+    _filterBy(null, '');
+  }
 
   List<LogLine> _filter(List<LogLine> all) {
+    if (!_isFiltered) return all;
     final minimum = _minimum;
     final query = _query.toLowerCase();
     return <LogLine>[
       for (final line in all)
         if ((minimum == null || line.level.passes(minimum)) &&
-            (query.isEmpty || line.message.toLowerCase().contains(query)))
+            (query.isEmpty ||
+                line.message.toLowerCase().contains(query) ||
+                (line.tag?.toLowerCase().contains(query) ?? false)))
           line,
     ];
+  }
+
+  Future<void> _clear(BuildContext context) async {
+    final result = await ref.read(logRepositoryProvider).clear();
+    if (!context.mounted) return;
+    final failure = result.failureOrNull;
+    if (failure != null) {
+      _reportFailure(context, failure);
+    } else {
+      _resetFilters();
+    }
   }
 
   /// Copies the **redacted** export, never the buffer.
@@ -137,7 +195,8 @@ class _LogsScreenState extends ConsumerState<LogsScreen> {
   /// from one button.
   Future<void> _copy(BuildContext context) async {
     final t = Translations.of(context);
-    final result = await ref.read(logRepositoryProvider).export(redact: true);
+    final result =
+        await ref.read(logRepositoryProvider).exportSelection(_selection);
     if (!context.mounted) {
       return;
     }
@@ -152,7 +211,8 @@ class _LogsScreenState extends ConsumerState<LogsScreen> {
       // of the list already has the sentence for it.
       ToastMessenger.show(
         context,
-        message: t.diagnostics.logsEmpty,
+        message:
+            _isFiltered ? t.diagnostics.logsFiltered : t.diagnostics.logsEmpty,
         tone: CommyTone.neutral,
         icon: CommyIcons.empty,
       );
@@ -192,19 +252,25 @@ class _LogsScreenState extends ConsumerState<LogsScreen> {
   /// Asks first, and the question says what will be in the file.
   Future<void> _export(BuildContext context) async {
     final t = Translations.of(context);
+    final snapshot = _selection;
+    final filtered = _isFiltered;
     final confirmed = await CommySheet.show<bool>(
       context: context,
       title: t.diagnostics.exportWarning.title,
       builder: (context) => _ExportConfirmation(
-        body: t.diagnostics.exportWarning.body,
+        body: filtered
+            ? '${t.diagnostics.selectionWarning}\n\n'
+                '${t.diagnostics.exportWarning.body}'
+            : t.diagnostics.exportWarning.body,
         confirmLabel: t.diagnostics.exportWarning.confirm,
         cancelLabel: t.diagnostics.exportWarning.cancel,
       ),
     );
-    if (!(confirmed ?? false)) {
+    if (!context.mounted || !(confirmed ?? false)) {
       return;
     }
-    final result = await ref.read(logRepositoryProvider).export(redact: true);
+    final result =
+        await ref.read(logRepositoryProvider).exportSelection(snapshot);
     if (!context.mounted) {
       return;
     }
@@ -219,15 +285,26 @@ class _LogsScreenState extends ConsumerState<LogsScreen> {
       // a word looks exactly like a button that does nothing.
       ToastMessenger.show(
         context,
-        message: t.diagnostics.logsEmpty,
+        message:
+            filtered ? t.diagnostics.logsFiltered : t.diagnostics.logsEmpty,
         tone: CommyTone.neutral,
         icon: CommyIcons.empty,
       );
       return;
     }
-    await SharePlus.instance.share(
-      ShareParams(text: text, subject: t.diagnostics.title),
-    );
+    try {
+      await SharePlus.instance.share(
+        ShareParams(text: text, subject: t.diagnostics.title),
+      );
+    } on Object {
+      if (!context.mounted) return;
+      ToastMessenger.show(
+        context,
+        message: t.diagnostics.shareFailed,
+        tone: CommyTone.error,
+        icon: CommyIcons.warning,
+      );
+    }
   }
 }
 
@@ -267,6 +344,8 @@ class _LogBodyState extends State<_LogBody> {
 
   /// The lines on screen while paused; `null` while following the tail.
   List<LogLine>? _held;
+
+  List<LogLine> get visible => _held ?? widget.lines;
 
   /// How far from the bottom still counts as at the bottom — a fling that
   /// stops one line short is not someone reading.
@@ -364,7 +443,7 @@ class _LogBodyState extends State<_LogBody> {
   Widget build(BuildContext context) {
     final t = Translations.of(context);
     final held = _held;
-    final lines = held ?? widget.lines;
+    final lines = visible;
     final isFiltered = widget.isFiltered;
     if (lines.isEmpty) {
       // Two different "nothing here", with two different ways out. A filter
@@ -399,35 +478,44 @@ class _LogBodyState extends State<_LogBody> {
       // read is a log nobody reads. The "latest" button sits in a strip under
       // the list rather than over it: on top, it hid the newest held lines —
       // the ones a reader stops to read.
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Expanded(
-            child: ListView.builder(
-              controller: _scroll,
-              reverse: true,
-              padding: EdgeInsets.symmetric(vertical: context.spacing.s2),
-              itemCount: lines.length,
-              itemBuilder: (context, index) =>
-                  LogLineView(line: lines[lines.length - 1 - index]),
+      child: LayoutBuilder(
+        builder: (context, constraints) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Expanded(
+              child: ListView.builder(
+                controller: _scroll,
+                reverse: true,
+                padding: EdgeInsets.symmetric(vertical: context.spacing.s2),
+                itemCount: lines.length,
+                itemBuilder: (context, index) =>
+                    LogLineView(line: lines[lines.length - 1 - index]),
+              ),
             ),
-          ),
-          if (held != null)
-            Padding(
-              padding: EdgeInsets.all(context.spacing.s2),
-              child: Center(
-                child: Semantics(
-                  hint: t.diagnostics.toLatestHint,
-                  child: CommyButton(
-                    label: t.diagnostics.toLatest(count: _newSince(held)),
-                    icon: CommyIcons.arrowDown,
-                    isCompact: true,
-                    onPressed: _toLatest,
+            if (held != null)
+              ConstrainedBox(
+                constraints:
+                    BoxConstraints(maxHeight: constraints.maxHeight / 2),
+                child: SingleChildScrollView(
+                  primary: false,
+                  child: Padding(
+                    padding: EdgeInsets.all(context.spacing.s2),
+                    child: Center(
+                      child: Semantics(
+                        hint: t.diagnostics.toLatestHint,
+                        child: CommyButton(
+                          label: t.diagnostics.toLatest(count: _newSince(held)),
+                          icon: CommyIcons.arrowDown,
+                          isCompact: true,
+                          onPressed: _toLatest,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }

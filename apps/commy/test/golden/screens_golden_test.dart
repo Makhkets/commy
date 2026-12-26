@@ -453,71 +453,98 @@ void main() {
     ),
   );
 
+  Future<void> seedLog(CommyTestHarness harness) async {
+    const lines = <(LogLevel, String, String)>[
+      (LogLevel.info, 'core', 'sing-box 1.13.21 started'),
+      (LogLevel.info, 'tunnel', 'inbound/tun: started at 172.19.0.1/30'),
+      (LogLevel.info, 'tunnel', 'reachability confirmed in 48 ms'),
+      (LogLevel.warn, 'dns', 'exchange timed out, falling back'),
+      (LogLevel.info, 'router', 'match[0] geosite:ru => direct'),
+      (LogLevel.error, 'outbound', 'trojan[jp-01]: i/o timeout'),
+    ];
+    for (var index = 0; index < lines.length; index++) {
+      final (level, tag, message) = lines[index];
+      await harness.logRepository.append(
+        LogLine(
+          level: level,
+          message: message,
+          at: CommyTestHarness.now.add(Duration(seconds: index * 5)),
+          tag: tag,
+        ),
+      );
+    }
+  }
+
   screenGolden(
     'logs',
     screen: const LogsScreen(),
-    seed: (harness) async {
-      const lines = <(LogLevel, String, String)>[
-        (LogLevel.info, 'core', 'sing-box 1.13.16 started'),
-        (LogLevel.info, 'tunnel', 'inbound/tun: started at 172.19.0.1/30'),
-        (LogLevel.info, 'tunnel', 'reachability confirmed in 48 ms'),
-        (LogLevel.warn, 'dns', 'exchange timed out, falling back'),
-        (LogLevel.info, 'router', 'match[0] geosite:ru => direct'),
-        (LogLevel.error, 'outbound', 'trojan[jp-01]: i/o timeout'),
-      ];
-      for (var index = 0; index < lines.length; index++) {
-        final (level, tag, message) = lines[index];
-        await harness.logRepository.append(
-          LogLine(
-            level: level,
-            message: message,
-            at: CommyTestHarness.now.add(Duration(seconds: index * 5)),
-            tag: tag,
-          ),
-        );
-      }
-    },
+    seed: seedLog,
+  );
+
+  screenGolden(
+    'logs_compact',
+    size: const Size(320, 420),
+    screen: const LogsScreen(),
+    seed: seedLog,
   );
 
   // Where "show the config" on a refused connect lands: the refused document
   // under the core's own complaint. The UUID is what the redaction has to
   // take out before the document reaches a screenshot.
+  List<Override> refusedConfig() => <Override>[
+        tunnelControllerProvider.overrideWith(
+          () => _PinnedTunnel(
+            const TunnelActionState(
+              failure: ConfigInvalidFailure(
+                'outbounds[0].tls.reality: public_key: '
+                'illegal base64 data at input byte 42',
+              ),
+              rejectedConfig: CoreConfig(<String, Object?>{
+                'log': <String, Object?>{'level': 'info'},
+                'outbounds': <Object?>[
+                  <String, Object?>{
+                    'type': 'vless',
+                    'tag': 'proxy',
+                    'server': 'nl-03.example.net',
+                    'server_port': 443,
+                    'uuid': '11111111-2222-3333-4444-555555555555',
+                    'tls': <String, Object?>{
+                      'enabled': true,
+                      'reality': <String, Object?>{
+                        'enabled': true,
+                        'public_key':
+                            'xJ7bV3nQmR0cTfKzL2sYd8HqPwE1oUiA5gN6vB4r',
+                      },
+                    },
+                  },
+                ],
+              }),
+              configRefused: true,
+            ),
+          ),
+        ),
+      ];
+
   screenGolden(
     'config_refused',
     screen: const ConfigScreen(),
     status: const TunnelStatus.idle(),
-    extra: <Override>[
-      tunnelControllerProvider.overrideWith(
-        () => _PinnedTunnel(
-          const TunnelActionState(
-            failure: ConfigInvalidFailure(
-              'outbounds[0].tls.reality: public_key: '
-              'illegal base64 data at input byte 42',
-            ),
-            rejectedConfig: CoreConfig(<String, Object?>{
-              'log': <String, Object?>{'level': 'info'},
-              'outbounds': <Object?>[
-                <String, Object?>{
-                  'type': 'vless',
-                  'tag': 'proxy',
-                  'server': 'nl-03.example.net',
-                  'server_port': 443,
-                  'uuid': '11111111-2222-3333-4444-555555555555',
-                  'tls': <String, Object?>{
-                    'enabled': true,
-                    'reality': <String, Object?>{
-                      'enabled': true,
-                      'public_key': 'xJ7bV3nQmR0cTfKzL2sYd8HqPwE1oUiA5gN6vB4r',
-                    },
-                  },
-                },
-              ],
-            }),
-            configRefused: true,
-          ),
-        ),
-      ),
-    ],
+    extra: refusedConfig(),
+  );
+
+  screenGolden(
+    'config_find',
+    screen: const ConfigScreen(),
+    status: const TunnelStatus.idle(),
+    extra: refusedConfig(),
+    act: (tester) async {
+      await tester.tap(find.byIcon(CommyIcons.search));
+      await settle(tester);
+      await tester.enterText(find.byType(SearchField), 'server');
+      await settle(tester);
+      await tester.tap(find.byIcon(CommyIcons.chevronDown));
+      FocusManager.instance.primaryFocus?.unfocus();
+    },
   );
 
   // Taller than a phone on purpose: the silence panel is the middle of this

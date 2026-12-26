@@ -35,6 +35,7 @@ class SegmentedControl<T> extends StatelessWidget {
     required this.segments,
     required this.value,
     required this.onChanged,
+    this.overflowBuilder,
     super.key,
   }) : assert(segments.length > 1, 'a segmented control needs two options');
 
@@ -43,6 +44,9 @@ class SegmentedControl<T> extends StatelessWidget {
 
   /// The currently selected value.
   final T value;
+
+  /// Optional alternate control when the labels cannot all fit at full size.
+  final WidgetBuilder? overflowBuilder;
 
   /// Called with the newly selected value. `null` disables the control.
   final ValueChanged<T>? onChanged;
@@ -69,6 +73,13 @@ class SegmentedControl<T> extends StatelessWidget {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final width = constraints.maxWidth - inset * 2;
+            final overflow = overflowBuilder;
+            if (overflow != null && total > width) {
+              return IgnorePointer(
+                ignoring: !enabled,
+                child: overflow(context),
+              );
+            }
             double startOf(int index) {
               final before = weights
                   .take(index)

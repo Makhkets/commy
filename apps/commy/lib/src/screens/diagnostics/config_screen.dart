@@ -4,6 +4,7 @@ import 'package:commy/gen/strings.g.dart';
 import 'package:commy/src/di/infrastructure_providers.dart';
 import 'package:commy/src/i18n/failure_text.dart';
 import 'package:commy/src/router/app_routes.dart';
+import 'package:commy/src/screens/diagnostics/config_viewer.dart';
 import 'package:commy/src/screens/diagnostics/diagnostics_shell.dart';
 import 'package:commy/src/state/tunnel_controller.dart';
 import 'package:commy/src/widgets/toast_messenger.dart';
@@ -33,8 +34,6 @@ class ConfigScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = Translations.of(context);
-    final colors = context.colors;
-    final spacing = context.spacing;
     final tunnel = ref.watch(tunnelControllerProvider);
     // A refusal only when a connect or reload said so. The same failure type
     // comes back from a switch the core did not recognise and from a probe
@@ -74,77 +73,18 @@ class ConfigScreen extends ConsumerWidget {
 
     final text = ConfigRedactor.export(config);
 
-    return DiagnosticsShell(
-      route: AppRoutes.diagnosticsConfig,
-      actions: <Widget>[
-        CommyIconButton(
-          icon: CommyIcons.copy,
-          semanticLabel: t.diagnostics.copy,
-          tooltip: t.diagnostics.copy,
-          onPressed: () => unawaited(_copy(context, ref, text)),
-        ),
-      ],
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          if (refusal != null)
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                spacing.s4,
-                0,
-                spacing.s4,
-                spacing.s3,
-              ),
-              child: ErrorBanner(
-                // Without a refused document the one below is the last that
-                // worked — after a refused reload, still the one running —
-                // so the headline says nothing was built rather than that
-                // this document was refused.
-                title: rejected == null
-                    ? t.diagnostics.configNotBuilt
-                    : t.diagnostics.configRefused,
-                message: _reason(refusal, t),
-              ),
+    return ConfigViewer(
+      text: text,
+      onCopy: () => unawaited(_copy(context, ref, text)),
+      // A refused reload may leave the last accepted document running.
+      refusal: refusal == null
+          ? null
+          : ErrorBanner(
+              title: rejected == null
+                  ? t.diagnostics.configNotBuilt
+                  : t.diagnostics.configRefused,
+              message: _reason(refusal, t),
             ),
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: spacing.s4),
-            child: Text(
-              t.diagnostics.configRedacted,
-              style: context.typography.caption.copyWith(
-                color: colors.textTertiary,
-              ),
-            ),
-          ),
-          SizedBox(height: spacing.s3),
-          Expanded(
-            child: Container(
-              margin: EdgeInsets.fromLTRB(
-                spacing.s4,
-                0,
-                spacing.s4,
-                spacing.s4,
-              ),
-              decoration: BoxDecoration(
-                color: colors.bgSurface,
-                borderRadius: context.radii.cardAll,
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: SingleChildScrollView(
-                padding: EdgeInsets.all(spacing.s3),
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: SelectableText(
-                    text,
-                    style: context.typography.monoSmall.copyWith(
-                      color: colors.textSecondary,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 
