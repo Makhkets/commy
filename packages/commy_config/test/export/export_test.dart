@@ -219,6 +219,42 @@ void main() {
       );
     });
 
+    test('masks server references in rules but preserves unrelated matches',
+        () {
+      const sample = CoreConfig(<String, Object?>{
+        'outbounds': <Object?>[
+          <String, Object?>{'server': '192.0.2.9'},
+          <String, Object?>{'server': '2001:0db8:0:0:0:0:0:1'},
+          <String, Object?>{'server': 'Gateway.example'},
+        ],
+        'route': <String, Object?>{
+          'rules': <Object?>[
+            <String, Object?>{
+              'ip_cidr': <String>[
+                '192.0.2.9/32',
+                '2001:db8::1/128',
+                '192.0.2.91/32',
+              ],
+            },
+            <String, Object?>{
+              'domain': <String>['gateway.example.', 'other.example'],
+              'domain_suffix': 'GATEWAY.example',
+            },
+          ],
+        },
+      });
+      final text = ConfigRedactor.export(sample, hideServers: true);
+      expect(text, isNot(contains('192.0.2.9/32')));
+      expect(text, isNot(contains('2001:db8::1')));
+      expect(text.toLowerCase(), isNot(contains('gateway.example')));
+      expect(text, contains('192.0.2.91/32'));
+      expect(text, contains('other.example'));
+      expect(
+        ConfigRedactor.export(sample),
+        contains('192.0.2.9/32'),
+      );
+    });
+
     test('blanks every credential by default', () {
       final exported = ConfigRedactor.export(config);
 
