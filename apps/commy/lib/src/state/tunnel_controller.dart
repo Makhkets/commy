@@ -774,6 +774,10 @@ final class _StartAttempt {
   String? submittedId;
   bool cancelled = false;
 
+  /// A setting changed after the service reported connected but before
+  /// start returned and the first selection was stored.
+  bool reloadAfterStart = false;
+
   bool get submitted => submittedId != null;
 }
 
@@ -926,8 +930,10 @@ class TunnelController extends Notifier<TunnelActionState> {
       if (attempt.cancelled) {
         state = state.copyWith(isBusy: _stopping);
       } else {
+        _start = null;
         state =
             state.copyWith(isBusy: false, lastConfig: _buildPreview(target));
+        if (attempt.reloadAfterStart) await reload();
       }
       return true;
     } finally {
@@ -1042,7 +1048,7 @@ class TunnelController extends Notifier<TunnelActionState> {
   /// tap a server they can see in the list — got "could not switch" until they
   /// thought of disconnecting first. So the core is asked, as [selectAuto]
   /// asks it, and the document is rebuilt around the new server when it has to
-  /// be. `reload` keeps the TUN device; it is a pause, not a window (rule R6).
+  /// be. The VPN service stays up while Android replaces the interface.
   Future<void> selectNode(ProxyNode node) async {
     if (!_isUp) {
       if (await _setAutoSelect(enabled: false)) {
@@ -1156,9 +1162,8 @@ class TunnelController extends Notifier<TunnelActionState> {
 
   /// Applies the current routing, DNS and settings to the running core.
   ///
-  /// Whole, not patched: the same document a connect would send, handed to
-  /// `CoreClient.reload`, which keeps the TUN device. Nothing happens unless
-  /// the tunnel is up — down, the next connect builds from the same stores.
+  /// The service applies a complete configuration while the tunnel is up.
+  /// When disconnected, the next connect builds from the same stores.
   ///
   /// An edit that lands while a reload is in flight is not dropped: the one
   /// running read the stores before it, so another pass follows. On Android
@@ -1167,14 +1172,18 @@ class TunnelController extends Notifier<TunnelActionState> {
   ///
   /// Returns whether a reload ran and the core took it.
   Future<bool> reload() async {
-    final nodeId = ref.read(selectedNodeIdProvider).value;
-    if (nodeId == null || !_isUp) {
+    if (!_isUp || _stopping) return false;
+    final attempt = _start;
+    if (attempt != null) {
+      if (!attempt.cancelled) attempt.reloadAfterStart = true;
       return false;
     }
     if (state.isBusy) {
       _reloadAgain = true;
       return false;
     }
+    final nodeId = ref.read(selectedNodeIdProvider).value;
+    if (nodeId == null) return false;
     _reloadAgain = false;
     state = state.copyWith(
       isBusy: true,
@@ -1189,8 +1198,13 @@ class TunnelController extends Notifier<TunnelActionState> {
     final failure = result.failureOrNull;
     if (failure != null) {
       logger.error('reload failed: $failure', tag: _tag);
-      // Not retried: the core just refused this document, and the next edit
-      // asks again anyway.
+      // A newer edit may have already corrected the refused document or
+      // revoked access. Never retry a refusal without a new edit.
+      if (_reloadAgain && _isUp && !_stopping) {
+        _reloadAgain = false;
+        state = state.copyWith(isBusy: false);
+        return reload();
+      }
       _reloadAgain = false;
       state = state.copyWith(
         isBusy: false,

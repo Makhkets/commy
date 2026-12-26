@@ -100,6 +100,67 @@ void main() {
     await waitFor(() => container.read(tunnelStatusProvider) is TunnelError);
   });
 
+  group('revoking LAN access', () {
+    const shared = AppSettings(allowLan: true, mixedPort: 8899);
+
+    test('a change during the first connect survives a delayed start reply',
+        () async {
+      await start(selected: null);
+      await harness.settingsRepository.write(shared);
+      await pumpEventQueue();
+      harness.core.holdStarts();
+      final connecting = tunnel().connect();
+      await waitFor(
+        () => container.read(coreStatusProvider).value is TunnelConnected,
+      );
+      expect(harness.core.lastConfig!.encode(), contains('0.0.0.0"'));
+      await harness.settingsRepository.write(AppSettings.defaults);
+      await Future<void>.delayed(settled);
+      expect(harness.core.reloadCalls, 0);
+      harness.core.releaseStarts();
+      await connecting;
+      await waitFor(() => harness.core.reloadCalls == 1);
+      expect(harness.core.lastConfig!.encode(), isNot(contains('0.0.0.0"')));
+      expect(harness.core.startCalls, 1);
+      expect(harness.core.stopCalls, 0);
+    });
+
+    test('the newer edit survives an unrelated refused reload', () async {
+      await start();
+      await harness.settingsRepository.write(shared);
+      await pumpEventQueue();
+      await connected();
+      harness.core
+        ..holdReloads()
+        ..rejectNextReload = true;
+      final reload = tunnel().reload();
+      await waitFor(() => harness.core.reloadCalls == 1);
+      await harness.settingsRepository.write(AppSettings.defaults);
+      await Future<void>.delayed(settled);
+      expect(harness.core.reloadCalls, 1);
+      harness.core.releaseReloads();
+      await reload;
+      await waitFor(() => harness.core.reloadCalls == 2);
+      await waitFor(() => !container.read(tunnelControllerProvider).isBusy);
+      expect(harness.core.lastConfig!.encode(), isNot(contains('0.0.0.0"')));
+      expect(container.read(tunnelControllerProvider).failure, isNull);
+      expect(harness.core.isRunning, isTrue);
+    });
+
+    test('a refused document alone does not loop', () async {
+      await start();
+      await connected();
+      harness.core.rejectNextReload = true;
+      expect(await tunnel().reload(), isFalse);
+      await Future<void>.delayed(settled);
+      expect(harness.core.reloadCalls, 1);
+      expect(
+        container.read(tunnelControllerProvider).failure,
+        isA<ConfigInvalidFailure>(),
+      );
+    });
+  });
+
   group('an edit that lands while a reload is running', () {
     test('is applied by one more reload once that one is done', () async {
       await start();
@@ -482,6 +543,7 @@ class _HeldCore extends FakeCoreClient {
   /// Stops that are counted and do nothing, like one sent before the
   /// service that would carry it out exists.
   bool ignoreStops = false;
+  bool rejectNextReload = false;
 
   void holdStarts() => _starts = Completer<void>();
   void releaseStarts() => _starts?.complete();
@@ -513,6 +575,13 @@ class _HeldCore extends FakeCoreClient {
   @override
   Future<void> reload(CoreConfig config) async {
     final gate = _reloads;
+    if (rejectNextReload) {
+      // The service rejected the document before touching the old core.
+      rejectNextReload = false;
+      reloadCalls++;
+      if (gate != null) await gate.future;
+      throw const CoreClientException(ConfigInvalidFailure('Port busy'));
+    }
     await super.reload(config);
     if (gate != null) {
       await gate.future;
