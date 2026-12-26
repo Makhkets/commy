@@ -38,10 +38,12 @@ class CommyTestHarness {
     String? clipboard,
     AppSettings settings = AppSettings.defaults,
     List<ProxyGroup>? coreGroups,
+    FakeCoreClient? customCore,
     List<TrafficDay> trafficDays = const <TrafficDay>[],
     List<RuleSet> ruleSets = const <RuleSet>[],
     Stream<DateTime>? clock,
-  })  : _coreGroups = coreGroups,
+  })  : _customCore = customCore,
+        _coreGroups = coreGroups,
         _clock = clock,
         ruleSetRepository = FakeRuleSetRepository(ruleSets),
         trafficHistory = FakeTrafficHistoryRepository(trafficDays),
@@ -96,6 +98,7 @@ class CommyTestHarness {
   /// Seals backups without the real cipher's seconds of key derivation.
   final FakeBackupCipher backupCipher = FakeBackupCipher();
 
+  final FakeCoreClient? _customCore;
   final List<ProxyGroup>? _coreGroups;
 
   /// A clock the test drives itself, for what changes as time passes. The
@@ -107,13 +110,14 @@ class CommyTestHarness {
   /// `groups` matters for anything that calls `select`: the fake refuses a tag
   /// that is not in the group, exactly as a real core does, so a switching
   /// test has to declare the outbounds it expects to exist.
-  late final FakeCoreClient core = FakeCoreClient(
-    startDelay: const Duration(milliseconds: 10),
-    checkDelay: const Duration(milliseconds: 10),
-    stopDelay: const Duration(milliseconds: 10),
-    tick: const Duration(milliseconds: 50),
-    groups: _coreGroups,
-  );
+  late final FakeCoreClient core = _customCore ??
+      FakeCoreClient(
+        startDelay: const Duration(milliseconds: 10),
+        checkDelay: const Duration(milliseconds: 10),
+        stopDelay: const Duration(milliseconds: 10),
+        tick: const Duration(milliseconds: 50),
+        groups: _coreGroups,
+      );
 
   /// The log ring the diagnostics screen reads.
   final RingBufferLogRepository logRepository = RingBufferLogRepository();

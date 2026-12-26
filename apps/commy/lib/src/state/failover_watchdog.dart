@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:commy/src/di/infrastructure_providers.dart';
 import 'package:commy/src/state/library_providers.dart';
+import 'package:commy/src/state/service_endpoint.dart';
 import 'package:commy/src/state/tunnel_controller.dart';
 import 'package:commy_config/commy_config.dart';
 import 'package:commy_domain/commy_domain.dart';
@@ -33,13 +34,18 @@ final failoverIntervalProvider = Provider<Duration>(
 /// own subscription first, the quickest by the last ping first. The fastest
 /// that answers is selected inside the running core — open connections to
 /// other hosts are not dropped — and the user is told. When no candidate
-/// answers either, nothing moves: that is the network, not the server.
+/// answers, the next pair of misses tries the next batch, keeping the
+/// per-round limit even for large subscriptions.
 final failoverWatchdogProvider = Provider<FailoverWatchdog>((ref) {
   final watchdog = FailoverWatchdog(ref);
   ref
     ..onDispose(watchdog.stop)
     ..listen<AsyncValue<TunnelStatus>>(
       coreStatusProvider,
+      (_, __) => watchdog.reconsider(),
+    )
+    ..listen<String?>(
+      selectedNodeProvider.select((node) => node?.id),
       (_, __) => watchdog.reconsider(),
     )
     ..listen<AsyncValue<AppSettings>>(
@@ -57,115 +63,137 @@ class FailoverWatchdog {
 
   final Ref _ref;
   Timer? _timer;
-  int _misses = 0;
-  bool _checking = false;
+  _FailoverSession? _session;
 
   /// Misses in a row before the server is called dead.
   static const int threshold = 2;
 
-  /// Most servers measured to find a replacement.
+  /// Maximum number of alternative servers tested in one round.
   static const int maxCandidates = 6;
 
   /// Whether it is running.
   bool get isWatching => _timer != null;
 
-  /// Starts or stops the timer to match the tunnel and the switch.
-  void reconsider() {
+  _WatchTarget? _target() {
+    if (!_ref.mounted) return null;
     final settings = _ref.read(settingsProvider).value;
-    final status = _ref.read(coreStatusProvider).value;
-    final watch = (settings?.failover ?? false) &&
-        !(settings?.autoSelect ?? false) &&
-        (status is TunnelConnected || status is TunnelChecking);
-    if (watch && _timer == null) {
-      _misses = 0;
-      _timer = Timer.periodic(
-        _ref.read(failoverIntervalProvider),
-        (_) => unawaited(check()),
-      );
-    } else if (!watch) {
-      stop();
+    if (settings == null || !settings.failover || settings.autoSelect) {
+      return null;
     }
+    final since = switch (_ref.read(coreStatusProvider).value) {
+      TunnelConnected(:final since) || TunnelChecking(:final since) => since,
+      _ => null,
+    };
+    final nodeId = _ref.read(selectedNodeProvider)?.id;
+    final probe = ServiceEndpoint.latency.parse(settings.latencyProbeUrl);
+    if (since == null || nodeId == null || probe == null) return null;
+    return (since: since, nodeId: nodeId, probe: probe);
   }
 
-  /// Stops the timer.
+  /// Tracks one server, one check destination and one connected session.
+  void reconsider() {
+    final target = _target();
+    if (_session?.target == target) return;
+    stop();
+    if (target == null) return;
+    _session = _FailoverSession(target);
+    _timer = Timer.periodic(
+      _ref.read(failoverIntervalProvider),
+      (_) => unawaited(check()),
+    );
+  }
+
+  /// Invalidates pending probes even if the same server is chosen again.
   void stop() {
     _timer?.cancel();
     _timer = null;
-    _misses = 0;
+    _session = null;
   }
 
   /// One look at the chosen server, and a switch when it has failed
   /// [threshold] times in a row. Public for tests.
   Future<void> check() async {
-    if (_checking) {
-      return;
-    }
-    _checking = true;
+    if (_session == null || !_ref.mounted) return;
+    // A selected node is derived lazily. Resolve the latest value before
+    // capturing the session, even on a tick just after a manual selection.
+    reconsider();
+    final session = _session;
+    if (session == null || session.checking) return;
+    session.checking = true;
     try {
-      await _check();
+      await _check(session);
     } finally {
-      _checking = false;
+      session.checking = false;
     }
   }
 
-  Future<void> _check() async {
+  bool _isCurrent(_FailoverSession session) =>
+      _target() == session.target && identical(_session, session);
+
+  Future<void> _check(_FailoverSession session) async {
     final current = _ref.read(selectedNodeProvider);
-    final settings = _ref.read(settingsProvider).value;
-    if (current == null || settings == null) {
+    if (current == null) return;
+    final probe = session.target.probe;
+    final delay = await _measure(current, probe);
+    // Never launch the next batch with a target the user just replaced.
+    if (!_isCurrent(session)) return;
+    if (delay != null) {
+      session
+        ..misses = 0
+        ..tried.clear();
       return;
     }
-    final probe = Uri.tryParse(settings.latencyProbeUrl);
-    if (probe == null) {
-      return;
-    }
-    if (await _measure(current, probe) != null) {
-      _misses = 0;
-      return;
-    }
-    _misses++;
-    if (_misses < threshold) {
-      return;
-    }
+    if (++session.misses < threshold) return;
+    session.misses = 0;
+    final candidates = _candidates(current, session.tried);
+    if (candidates.isEmpty) return;
     final logger = _ref.read(appLoggerProvider)
       ..warn(
         'the chosen server missed $threshold checks; looking for another',
         tag: 'failover',
       );
-    final candidates = _candidates(current);
-    final measured = await Future.wait(<Future<(ProxyNode, Duration?)>>[
+    final measured = await Future.wait(<Future<(String, Duration?)>>[
       for (final node in candidates)
-        _measure(node, probe).then((latency) => (node, latency)),
+        _measure(node, probe).then((latency) => (node.id, latency)),
     ]);
+    if (!_isCurrent(session)) return;
+    // A subscription refresh can remove candidates while their requests run.
+    final available = <String, ProxyNode>{
+      for (final node in _ref.read(nodesProvider).value ?? const <ProxyNode>[])
+        node.id: node,
+    };
     ProxyNode? best;
     Duration? bestLatency;
-    for (final (node, latency) in measured) {
-      if (latency != null && (bestLatency == null || latency < bestLatency)) {
+    for (final (id, latency) in measured) {
+      final node = available[id];
+      if (node != null &&
+          latency != null &&
+          (bestLatency == null || latency < bestLatency)) {
         best = node;
         bestLatency = latency;
       }
     }
-    _misses = 0;
     if (best == null) {
-      logger.info('no other server answered either; staying', tag: 'failover');
-      return;
-    }
-    // Still the same situation after the measuring? The user may have
-    // picked a server, switched failover off or disconnected meanwhile.
-    final still = _ref.read(settingsProvider).value;
-    if (_timer == null ||
-        !(still?.failover ?? false) ||
-        _ref.read(selectedNodeProvider)?.id != current.id) {
+      session.tried.addAll(candidates.map((node) => node.id));
+      logger.info(
+        'no candidate in this batch answered; staying',
+        tag: 'failover',
+      );
       return;
     }
     final tunnel = _ref.read(tunnelControllerProvider.notifier);
     await tunnel.selectNode(best);
-    if (_ref.read(selectedNodeProvider)?.id == best.id) {
+    final after = _target();
+    if (after != null &&
+        after.nodeId == best.id &&
+        after.since == session.target.since &&
+        after.probe == probe) {
       tunnel.reportFailover(best);
       logger.info('switched to another server', tag: 'failover');
     }
   }
 
-  List<ProxyNode> _candidates(ProxyNode current) {
+  List<ProxyNode> _candidates(ProxyNode current, Set<String> tried) {
     final all = _ref.read(nodesProvider).value ?? const <ProxyNode>[];
     final others = <ProxyNode>[
       for (final node in all)
@@ -183,6 +211,9 @@ class FailoverWatchdog {
         }
         return la.compareTo(lb);
       });
+    final remaining = others.where((node) => !tried.contains(node.id));
+    if (remaining.isNotEmpty) return remaining.take(maxCandidates).toList();
+    tried.clear();
     return others.take(maxCandidates).toList();
   }
 
@@ -195,4 +226,17 @@ class FailoverWatchdog {
       return null;
     }
   }
+}
+
+typedef _WatchTarget = ({DateTime since, String nodeId, Uri probe});
+
+/// All mutable state belongs to this watch. An old request completing after a
+/// reconnect cannot release the new watch's guard or increment its counters.
+final class _FailoverSession {
+  _FailoverSession(this.target);
+
+  final _WatchTarget target;
+  final tried = <String>{};
+  int misses = 0;
+  bool checking = false;
 }

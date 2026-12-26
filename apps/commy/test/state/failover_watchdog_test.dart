@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:commy/src/state/failover_watchdog.dart';
 import 'package:commy/src/state/library_providers.dart';
+import 'package:commy/src/state/settings_controller.dart';
 import 'package:commy/src/state/tunnel_controller.dart';
 import 'package:commy_config/commy_config.dart';
+import 'package:commy_core/commy_core.dart';
 import 'package:commy_domain/commy_domain.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
@@ -28,27 +32,37 @@ void main() {
 
   late CommyTestHarness harness;
   late ProviderContainer container;
+  late _ControlledCore core;
 
   Future<FailoverWatchdog> connect({
     bool failover = true,
     bool autoSelect = false,
+    List<ProxyNode>? others,
+    String probe = AppSettings.defaultLatencyProbeUrl,
   }) async {
-    harness = CommyTestHarness(
-      nodes: <ProxyNode>[chosen, sibling, stranger],
-      coreGroups: <ProxyGroup>[
+    final nodes = <ProxyNode>[
+      chosen,
+      ...(others ?? [sibling, stranger]),
+    ];
+    core = _ControlledCore(
+      groups: <ProxyGroup>[
         ProxyGroup(
           tag: SingBoxTags.proxyGroup,
           type: 'selector',
           now: SingBoxTags.forNode(chosen),
           all: <String>[
-            for (final node in <ProxyNode>[chosen, sibling, stranger])
-              SingBoxTags.forNode(node),
+            for (final node in nodes) SingBoxTags.forNode(node),
           ],
         ),
       ],
     );
+    harness = CommyTestHarness(nodes: nodes, customCore: core);
     await harness.settingsRepository.write(
-      AppSettings(failover: failover, autoSelect: autoSelect),
+      AppSettings(
+        failover: failover,
+        autoSelect: autoSelect,
+        latencyProbeUrl: probe,
+      ),
     );
     container = ProviderContainer(
       overrides: <Override>[
@@ -141,4 +155,154 @@ void main() {
   test('Auto already keeps traffic on a live server', () async {
     expect((await connect(autoSelect: true)).isWatching, isFalse);
   });
+
+  test('a manual choice starts its own count of consecutive misses', () async {
+    final watchdog = await connect();
+    core
+      ..setLatency(SingBoxTags.forNode(chosen), null)
+      ..setLatency(SingBoxTags.forNode(sibling), null);
+    await watchdog.check();
+    await container.read(tunnelControllerProvider.notifier).selectNode(sibling);
+    core.seen.clear();
+    await watchdog.check();
+    expect(core.seen, [SingBoxTags.forNode(sibling)]);
+    expect(harness.settingsRepository.selectedNodeId, sibling.id);
+    await watchdog.check();
+    expect(core.seen, hasLength(4));
+    expect(harness.settingsRepository.selectedNodeId, stranger.id);
+  });
+
+  test('an old destination cannot trigger probes for other servers', () async {
+    final watchdog = await connect();
+    final selected = SingBoxTags.forNode(chosen);
+    core.setLatency(selected, null);
+    await watchdog.check();
+    final held = core.hold(selected);
+    final old = watchdog.check();
+    await pumpEventQueue();
+    expect(core.seen.last, selected);
+    await container
+        .read(settingsControllerProvider.notifier)
+        .setLatencyProbeUrl('https://new.test/check');
+    await pumpEventQueue();
+    core.seen.clear();
+    held.complete(null);
+    await old;
+    expect(core.seen, isEmpty);
+    expect(harness.settingsRepository.selectedNodeId, chosen.id);
+    await watchdog.check();
+    expect(harness.settingsRepository.selectedNodeId, chosen.id);
+  });
+
+  test('switching off and back on invalidates pending candidates', () async {
+    final watchdog = await connect();
+    core.setLatency(SingBoxTags.forNode(chosen), null);
+    await watchdog.check();
+    final held = core.hold(SingBoxTags.forNode(sibling));
+    final old = watchdog.check();
+    await pumpEventQueue();
+    expect(core.seen, contains(SingBoxTags.forNode(sibling)));
+    final settings = container.read(settingsControllerProvider.notifier);
+    await settings.setFailover(enabled: false);
+    await pumpEventQueue();
+    expect(watchdog.isWatching, isFalse);
+    await settings.setFailover(enabled: true);
+    await pumpEventQueue();
+    held.complete(const Duration(milliseconds: 1));
+    await old;
+    expect(harness.settingsRepository.selectedNodeId, chosen.id);
+    expect(watchdog.isWatching, isTrue);
+  });
+
+  test('a deleted candidate is not selected by a late answer', () async {
+    final watchdog = await connect();
+    core
+      ..setLatency(SingBoxTags.forNode(chosen), null)
+      ..setLatency(SingBoxTags.forNode(stranger), null);
+    await watchdog.check();
+    final held = core.hold(SingBoxTags.forNode(sibling));
+    final old = watchdog.check();
+    await pumpEventQueue();
+    await harness.nodeRepository.deleteById(sibling.id);
+    await pumpEventQueue();
+    held.complete(const Duration(milliseconds: 1));
+    await old;
+    expect(harness.settingsRepository.selectedNodeId, chosen.id);
+  });
+
+  test('a failed batch gives later servers a turn within the same budget',
+      () async {
+    final alternatives = <ProxyNode>[
+      for (var i = 0; i < FailoverWatchdog.maxCandidates + 2; i++)
+        testNode(
+          id: 'alternative-$i',
+          subscriptionId: chosen.subscriptionId,
+          latency: Duration(milliseconds: 10 + i),
+        ),
+    ];
+    final watchdog = await connect(others: alternatives);
+    for (final node in [
+      chosen,
+      ...alternatives.take(alternatives.length - 1),
+    ]) {
+      core.setLatency(SingBoxTags.forNode(node), null);
+    }
+    core.seen.clear();
+    await watchdog.check();
+    await watchdog.check();
+    expect(harness.settingsRepository.selectedNodeId, chosen.id);
+    expect(core.seen, hasLength(FailoverWatchdog.maxCandidates + 2));
+    core.seen.clear();
+    await watchdog.check();
+    await watchdog.check();
+    expect(harness.settingsRepository.selectedNodeId, alternatives.last.id);
+    expect(core.seen, hasLength(4));
+  });
+
+  test('a disabled check destination also stops failover', () async {
+    final watchdog = await connect(probe: '');
+    expect(watchdog.isWatching, isFalse);
+    core.seen.clear();
+    await watchdog.check();
+    expect(core.seen, isEmpty);
+  });
+
+  test('a successful probe clears a single miss', () async {
+    final watchdog = await connect();
+    final current = SingBoxTags.forNode(chosen);
+    core.setLatency(current, null);
+    await watchdog.check();
+    core.setLatency(current, const Duration(milliseconds: 2));
+    await watchdog.check();
+    core.setLatency(current, null);
+    await watchdog.check();
+    expect(harness.settingsRepository.selectedNodeId, chosen.id);
+  });
+
+  test('while disabled even an explicit check does no work', () async {
+    final watchdog = await connect(failover: false);
+    core.seen.clear();
+    await watchdog.check();
+    expect(core.seen, isEmpty);
+  });
+}
+
+class _ControlledCore extends FakeCoreClient {
+  _ControlledCore({required super.groups})
+      : super(
+          startDelay: const Duration(milliseconds: 10),
+          checkDelay: const Duration(milliseconds: 10),
+          stopDelay: const Duration(milliseconds: 10),
+          tick: const Duration(milliseconds: 50),
+        );
+  final seen = <String>[];
+  final _held = <String, Completer<Duration?>>{};
+
+  Completer<Duration?> hold(String tag) => _held[tag] = Completer<Duration?>();
+
+  @override
+  Future<Duration?> urlTest(String tag, Uri probe) {
+    seen.add(tag);
+    return _held.remove(tag)?.future ?? super.urlTest(tag, probe);
+  }
 }
