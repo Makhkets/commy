@@ -292,7 +292,11 @@ class SingBoxConfigBuilder {
       );
     }
     final port = request.settings.mixedPort;
-    if (request.settings.allowLan && (port < 1 || port > 65535)) {
+    if (InboundSectionBuilder.needsMixed(
+          request.settings,
+          request.localProxyAuth,
+        ) &&
+        !AppSettings.isValidMixedPort(port)) {
       throw ConfigBuildException(
         'Local inbound port $port is not a port',
       );

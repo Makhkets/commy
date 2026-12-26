@@ -302,7 +302,7 @@ final ipCheckProxyProvider = Provider<ProxyEndpoint?>((ref) {
       );
     }),
   );
-  if (endpoint == null || port == null || port < 1 || port > 65535) {
+  if (endpoint == null || port == null || !AppSettings.isValidMixedPort(port)) {
     return null;
   }
   if (shared ?? false) return ProxyEndpoint.loopback(port);

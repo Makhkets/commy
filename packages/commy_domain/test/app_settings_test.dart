@@ -2,6 +2,32 @@ import 'package:commy_domain/commy_domain.dart';
 import 'package:test/test.dart';
 
 void main() {
+  group('Local proxy port', () {
+    test('valid ports and sharing survive a round trip', () {
+      for (final port in [1, 2080, 8088, 65535]) {
+        final settings = AppSettings(allowLan: true, mixedPort: port);
+        expect(AppSettings.fromJson(settings.toJson()), settings);
+      }
+    });
+
+    test('a corrupt or missing port cannot expose the fallback port', () {
+      for (final value in <Object?>[null, -1, 0, 65536, '2080', 2.5]) {
+        final settings = AppSettings.fromJson(<String, Object?>{
+          'allowLan': true,
+          if (value != null) 'mixedPort': value,
+        });
+        expect(settings.allowLan, isFalse, reason: 'port = $value');
+        expect(settings.mixedPort, AppSettings.defaultMixedPort);
+      }
+    });
+
+    test('invalid in-memory ports are never exported as shared', () {
+      final json = const AppSettings(allowLan: true, mixedPort: 0).toJson();
+      expect(json['allowLan'], isFalse);
+      expect(json['mixedPort'], AppSettings.defaultMixedPort);
+    });
+  });
+
   group('AppSettings.nodeSort', () {
     test('defaults to panel order, also for settings stored before it existed',
         () {

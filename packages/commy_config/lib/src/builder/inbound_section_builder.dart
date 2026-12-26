@@ -39,6 +39,11 @@ abstract final class InboundSectionBuilder {
   /// Listen address of the local inbound when only the app itself needs it.
   static const String loopbackListenAddress = '127.0.0.1';
 
+  /// Whether this configuration will bind a local HTTP and SOCKS port.
+  static bool needsMixed(AppSettings settings, LocalProxyAuth? localAuth) =>
+      settings.allowLan ||
+      (settings.ipCheckEndpoint != null && localAuth != null);
+
   /// Builds the array.
   ///
   /// The loopback proxy of the IP check is opened only with [localAuth], and
@@ -51,8 +56,7 @@ abstract final class InboundSectionBuilder {
   }) {
     return <Map<String, Object?>>[
       tun(settings: settings, routing: routing, platform: platform),
-      if (settings.allowLan ||
-          (settings.ipCheckEndpoint != null && localAuth != null))
+      if (needsMixed(settings, localAuth))
         mixed(settings: settings, localAuth: localAuth),
     ];
   }

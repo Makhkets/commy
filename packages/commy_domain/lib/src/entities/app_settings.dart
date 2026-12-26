@@ -92,6 +92,10 @@ class AppSettings {
         ? ServiceEndpoint.latency.stored(json['latencyProbeUrl'])
         : defaultLatencyProbeUrl;
     final source = _ruleSetSourceOf(json);
+    // A corrupt backup may fall back to a safe local port. It cannot grant
+    // other devices access to a port the owner never selected.
+    final port = json['mixedPort'];
+    final validPort = port is int && isValidMixedPort(port);
     return AppSettings(
       themeMode: AppThemeMode.values.byName(
         JsonRead.stringOr(json, 'themeMode', orElse: 'slate'),
@@ -128,12 +132,8 @@ class AppSettings {
       logLevel: LogLevel.values.byName(
         JsonRead.stringOr(json, 'logLevel', orElse: 'info'),
       ),
-      allowLan: JsonRead.boolean(json, 'allowLan', orElse: false),
-      mixedPort: JsonRead.integerOr(
-        json,
-        'mixedPort',
-        orElse: defaultMixedPort,
-      ),
+      allowLan: validPort && JsonRead.boolean(json, 'allowLan', orElse: false),
+      mixedPort: validPort ? port : defaultMixedPort,
       tunStack: TunStack.values.byName(
         JsonRead.stringOr(json, 'tunStack', orElse: 'gvisor'),
       ),
@@ -195,6 +195,9 @@ class AppSettings {
 
   /// Local mixed (SOCKS + HTTP) inbound port.
   static const int defaultMixedPort = 2080;
+
+  /// A specific TCP port, never an automatically allocated listener.
+  static bool isValidMixedPort(int port) => port >= 1 && port <= 65535;
 
   /// The out-of-the-box settings.
   static const AppSettings defaults = AppSettings();
@@ -476,8 +479,8 @@ class AppSettings {
         'ruleSetSource': isRuleSetSourceEnabled ? ruleSetSource.trim() : '',
         'ruleSetUpdateDays': isRuleSetAutoUpdateEnabled ? ruleSetUpdateDays : 0,
         'logLevel': logLevel.name,
-        'allowLan': allowLan,
-        'mixedPort': mixedPort,
+        'allowLan': allowLan && isValidMixedPort(mixedPort),
+        'mixedPort': isValidMixedPort(mixedPort) ? mixedPort : defaultMixedPort,
         'tunStack': tunStack.name,
       };
 

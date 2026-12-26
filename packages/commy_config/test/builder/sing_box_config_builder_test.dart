@@ -54,6 +54,31 @@ CoreConfig _build(SingBoxBuildRequest request) {
 }
 
 void main() {
+  group('Local proxy port', () {
+    for (final shared in [false, true]) {
+      test('rejects invalid ports when listening (shared = $shared)', () {
+        for (final port in [0, -1, 65536]) {
+          final result = const SingBoxConfigBuilder().build(
+            SingBoxBuildRequest(
+              nodes: const [_realityNode],
+              selectedNodeId: _realityNode.id,
+              routing: RoutingPolicy.defaults,
+              dns: DnsSettings.defaults,
+              settings: AppSettings(
+                mixedPort: port,
+                allowLan: shared,
+                ipCheckUrl: 'https://ip.example.test/',
+              ),
+              platform: ConfigPlatform.android,
+              localProxyAuth: const LocalProxyAuth(password: 'test'),
+            ),
+          );
+          expect(result.failureOrNull, isNotNull, reason: 'port = $port');
+        }
+      });
+    }
+  });
+
   group('SingBoxConfigBuilder golden', () {
     test('vless + reality on android matches the checked-in document', () {
       final config = _build(
