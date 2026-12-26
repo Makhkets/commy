@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:commy/gen/strings.g.dart';
 import 'package:commy/src/di/infrastructure_providers.dart';
 import 'package:commy/src/i18n/translations_locale.dart';
@@ -292,6 +294,66 @@ void main() {
         find.textContaining(t.diagnostics.selectionWarning),
         findsOneWidget,
       );
+    });
+
+    testWidgets('save writes a UTF-8 snapshot of matching redacted lines only',
+        (tester) async {
+      tallScreen(tester);
+      await harness.logRepository.appendAll([
+        LogLine(
+          level: LogLevel.warn,
+          message: 'Повтор 11111111-2222-3333-4444-555555555555',
+          at: CommyTestHarness.now,
+        ),
+        LogLine(
+          level: LogLevel.info,
+          message: 'private',
+          at: CommyTestHarness.now,
+        ),
+      ]);
+      await pump(tester, const LogsScreen());
+      await tester.enterText(find.byType(SearchField), 'повтор');
+      await settle(tester);
+      await tester.tap(find.text(t.diagnostics.export));
+      await tester.pumpAndSettle();
+      await harness.logRepository.append(
+        LogLine(
+          level: LogLevel.warn,
+          message: 'Повтор позже',
+          at: CommyTestHarness.now,
+        ),
+      );
+      await tester.tap(find.text(t.diagnostics.exportWarning.confirm));
+      await settle(tester);
+      final saved = harness.backupFiles.saved;
+      expect(saved.keys, ['commy-logs.txt']);
+      final text = utf8.decode(saved.values.single);
+      expect(text, contains('Повтор'));
+      expect(text, isNot(contains('11111111-2222-3333-4444-555555555555')));
+      expect(text, isNot(contains('private')));
+      expect(text, isNot(contains('позже')));
+      expect(toast(tester).message, t.diagnostics.logsSaved);
+      await expireToast(tester);
+    });
+
+    testWidgets('cancelling the confirmation or system picker writes nothing',
+        (tester) async {
+      tallScreen(tester);
+      await fillLog(3);
+      await pump(tester, const LogsScreen());
+      await tester.tap(find.text(t.diagnostics.export));
+      await tester.pumpAndSettle();
+      expect(find.text(t.diagnostics.exportWarning.share), findsOneWidget);
+      await tester.tap(find.text(t.diagnostics.exportWarning.cancel));
+      await tester.pumpAndSettle();
+      expect(harness.backupFiles.saved, isEmpty);
+      harness.backupFiles.saveAccepted = false;
+      await tester.tap(find.text(t.diagnostics.export));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(t.diagnostics.exportWarning.confirm));
+      await tester.pumpAndSettle();
+      expect(harness.backupFiles.saved, isEmpty);
+      expect(find.byType(Toast), findsNothing);
     });
 
     testWidgets('a clipboard that refuses is not reported as a success',

@@ -488,6 +488,19 @@ void main() {
     seed: seedLog,
   );
 
+  screenGolden(
+    'logs_export',
+    includeOverlay: true,
+    screen: const LogsScreen(),
+    seed: seedLog,
+    act: (tester) async {
+      final labels = Translations().diagnostics;
+      await tester.tap(find.text(labels.export));
+      await tester.pumpAndSettle();
+      expect(find.text(labels.exportWarning.share), findsOneWidget);
+    },
+  );
+
   // Where "show the config" on a refused connect lands: the refused document
   // under the core's own complaint. The UUID is what the redaction has to
   // take out before the document reaches a screenshot.
@@ -731,6 +744,7 @@ void screenGolden(
   String name, {
   required Widget screen,
   Size size = _phone,
+  bool includeOverlay = false,
   CommyTestHarness Function() harness = CommyTestHarness.new,
   Future<void> Function(CommyTestHarness harness)? seed,
   TunnelStatus? status,
@@ -765,7 +779,7 @@ void screenGolden(
           child: screen,
         );
         await tester.pumpWidget(
-          toast == null
+          toast == null && !includeOverlay
               ? host.wrap(
                   RepaintBoundary(key: _frame, child: still),
                   status: status,
@@ -775,7 +789,7 @@ void screenGolden(
               : RepaintBoundary(
                   key: _frame,
                   child: host.wrap(
-                    NoticeHost(child: still),
+                    toast == null ? still : NoticeHost(child: still),
                     status: status,
                     extra: extra,
                     theme: theme.data,

@@ -14,6 +14,7 @@ library;
 import 'dart:async';
 
 import 'package:commy/src/platform/backup_files.dart';
+import 'package:commy/src/platform/document_writer.dart';
 import 'package:commy/src/platform/file_picker_backup_files.dart';
 import 'package:commy/src/platform/flutter_clipboard.dart';
 import 'package:commy_config/commy_config.dart'
@@ -142,6 +143,11 @@ final clipboardProvider = Provider<ClipboardPort>(
 /// pick what the user picks. Never a share sheet (docs/06, "Экспорт").
 final backupFilesProvider = Provider<BackupFiles>(
   (ref) => const FilePickerBackupFiles(),
+);
+
+/// The same system picker, with only the save operation exposed.
+final documentWriterProvider = Provider<DocumentWriter>(
+  (ref) => ref.watch(backupFilesProvider).save,
 );
 
 /// Seals and opens backups under the user's password (ADR-0017).

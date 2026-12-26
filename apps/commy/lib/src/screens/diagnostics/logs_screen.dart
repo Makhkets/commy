@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:commy/gen/strings.g.dart';
 import 'package:commy/src/di/infrastructure_providers.dart';
@@ -254,7 +255,7 @@ class _LogsScreenState extends ConsumerState<LogsScreen> {
     final t = Translations.of(context);
     final snapshot = _selection;
     final filtered = _isFiltered;
-    final confirmed = await CommySheet.show<bool>(
+    final target = await CommySheet.show<_ExportTarget>(
       context: context,
       title: t.diagnostics.exportWarning.title,
       builder: (context) => _ExportConfirmation(
@@ -263,10 +264,11 @@ class _LogsScreenState extends ConsumerState<LogsScreen> {
                 '${t.diagnostics.exportWarning.body}'
             : t.diagnostics.exportWarning.body,
         confirmLabel: t.diagnostics.exportWarning.confirm,
+        shareLabel: t.diagnostics.exportWarning.share,
         cancelLabel: t.diagnostics.exportWarning.cancel,
       ),
     );
-    if (!context.mounted || !(confirmed ?? false)) {
+    if (!context.mounted || target == null) {
       return;
     }
     final result =
@@ -292,9 +294,36 @@ class _LogsScreenState extends ConsumerState<LogsScreen> {
       );
       return;
     }
+    if (target == _ExportTarget.file) {
+      final saved = await ref.read(documentWriterProvider)(
+        fileName: 'commy-logs.txt',
+        bytes: utf8.encode(text),
+        dialogTitle: t.diagnostics.export,
+      );
+      if (!context.mounted) return;
+      final failure = saved.failureOrNull;
+      if (failure != null) {
+        _reportFailure(context, failure);
+      } else if (saved.valueOrNull ?? false) {
+        ToastMessenger.show(
+          context,
+          message: t.diagnostics.logsSaved,
+          tone: CommyTone.info,
+          icon: CommyIcons.document,
+        );
+      }
+      return;
+    }
     try {
+      final box = context.findRenderObject();
       await SharePlus.instance.share(
-        ShareParams(text: text, subject: t.diagnostics.title),
+        ShareParams(
+          text: text,
+          subject: t.diagnostics.title,
+          sharePositionOrigin: box is RenderBox
+              ? box.localToGlobal(Offset.zero) & box.size
+              : null,
+        ),
       );
     } on Object {
       if (!context.mounted) return;
@@ -614,15 +643,19 @@ class _RedactionNotice extends StatelessWidget {
   }
 }
 
+enum _ExportTarget { file, share }
+
 class _ExportConfirmation extends StatelessWidget {
   const _ExportConfirmation({
     required this.body,
     required this.confirmLabel,
+    required this.shareLabel,
     required this.cancelLabel,
   });
 
   final String body;
   final String confirmLabel;
+  final String shareLabel;
   final String cancelLabel;
 
   @override
@@ -643,13 +676,21 @@ class _ExportConfirmation extends StatelessWidget {
           SizedBox(height: spacing.s5),
           CommyButton(
             label: confirmLabel,
-            onPressed: () => Navigator.of(context).pop(true),
+            icon: CommyIcons.document,
+            onPressed: () => Navigator.of(context).pop(_ExportTarget.file),
+          ),
+          SizedBox(height: spacing.s2),
+          CommyButton(
+            label: shareLabel,
+            icon: CommyIcons.externalLink,
+            variant: CommyButtonVariant.secondary,
+            onPressed: () => Navigator.of(context).pop(_ExportTarget.share),
           ),
           SizedBox(height: spacing.s2),
           CommyButton(
             label: cancelLabel,
             variant: CommyButtonVariant.ghost,
-            onPressed: () => Navigator.of(context).pop(false),
+            onPressed: () => Navigator.of(context).pop(),
           ),
           SizedBox(height: spacing.s4),
         ],

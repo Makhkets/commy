@@ -678,6 +678,7 @@
   },
 
   "diagnostics": {
+    "logsSaved": "Logs saved",
     "copyFiltered": "Copy matching lines",
     "selectionWarning": "Only matching lines will be exported.",
     "shareFailed": "Could not open the share sheet",
@@ -721,7 +722,7 @@
     "stats": "Statistics",
     "copy": "Copy",
     "copied": "Copied",
-    "export": "Export to a file",
+    "export": "Export logs",
     "clear": "Clear",
     "redactionNotice": "UUIDs, passwords and subscription links are stripped automatically when copying and exporting.",
     "levelAll": "All",
@@ -752,9 +753,10 @@
     "statsDays": "By day",
     "statsDayDetail": "Sent $up, received $down",
     "exportWarning": {
+      "share": "Share text",
       "title": "Export the logs?",
-      "body": "Credentials, subscription links and full addresses are stripped before saving. Read the file before sending it anywhere.",
-      "confirm": "Export",
+      "body": "Passwords, UUIDs, subscription links and your server addresses will be hidden. The log may still include sites you visited. Review it before sharing.",
+      "confirm": "Save file",
       "cancel": "Cancel"
     }
   },
