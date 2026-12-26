@@ -415,7 +415,7 @@ class ImportController extends Notifier<ImportState> {
       links.add(ForeignImportLink.innerLink(item) ?? item);
     }
 
-    var outcome = ParseOutcome.empty;
+    final parts = <ParseOutcome>[];
     CommyFailure? firstFailure;
     var failed = 0;
     var updatedExisting = false;
@@ -441,7 +441,9 @@ class ImportController extends Notifier<ImportState> {
         continue;
       }
       final synced = result.valueOrNull;
-      outcome = outcome.merge(synced?.outcome ?? ParseOutcome.empty);
+      if (synced != null) {
+        parts.add(synced.outcome);
+      }
       updatedExisting = updatedExisting || (synced?.updatedExisting ?? false);
       notices.addAll(synced?.panelNotices ?? const <String>[]);
     }
@@ -460,10 +462,11 @@ class ImportController extends Notifier<ImportState> {
             );
         firstFailure ??= failure;
       } else {
-        outcome = outcome.merge(result.valueOrNull ?? ParseOutcome.empty);
+        parts.add(result.valueOrNull ?? ParseOutcome.empty);
       }
     }
 
+    final outcome = ParseOutcome.combine(parts);
     if (firstFailure != null &&
         !outcome.hasNodes &&
         !outcome.hasFailures &&

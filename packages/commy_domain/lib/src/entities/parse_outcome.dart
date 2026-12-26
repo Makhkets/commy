@@ -14,6 +14,20 @@ class ParseOutcome {
     this.failures = const <ImportFailure>[],
   });
 
+  /// Collects a batch in one pass, preserving the order of each list.
+  ///
+  /// A panel may send thousands of separate JSON documents. Repeatedly
+  /// merging a growing prefix would copy every previous server each time.
+  factory ParseOutcome.combine(Iterable<ParseOutcome> parts) {
+    final nodes = <ProxyNode>[];
+    final failures = <ImportFailure>[];
+    for (final part in parts) {
+      nodes.addAll(part.nodes);
+      failures.addAll(part.failures);
+    }
+    return ParseOutcome(nodes: nodes, failures: failures);
+  }
+
   /// An outcome with nothing in it.
   static const ParseOutcome empty = ParseOutcome();
 
@@ -30,10 +44,7 @@ class ParseOutcome {
   bool get hasFailures => failures.isNotEmpty;
 
   /// Merges two outcomes, keeping the order of both.
-  ParseOutcome merge(ParseOutcome other) => ParseOutcome(
-        nodes: <ProxyNode>[...nodes, ...other.nodes],
-        failures: <ImportFailure>[...failures, ...other.failures],
-      );
+  ParseOutcome merge(ParseOutcome other) => ParseOutcome.combine([this, other]);
 
   /// Returns a copy with the given fields replaced.
   ParseOutcome copyWith({

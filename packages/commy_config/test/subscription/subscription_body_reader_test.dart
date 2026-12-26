@@ -360,6 +360,26 @@ void main() {
           'routing': <String, Object?>{'domainStrategy': 'AsIs'},
         };
 
+    test('a large document array keeps panel order and offsets for loose links',
+        () {
+      const count = 1000;
+      final body = jsonEncode(<Object>[
+        for (var i = 0; i < count; i++)
+          config('Server $i', [vless('proxy', 'n$i.example.test')]),
+        'trojan://pw@last.example.test:443#Footer',
+      ]);
+      final result = reader.read(body, subscriptionId: 'owner', startIndex: 7);
+      expect(result.failures, isEmpty);
+      expect(result.nodes, hasLength(count + 1));
+      for (var i = 0; i < count; i++) {
+        expect(result.nodes[i].name, 'Server $i');
+        expect(result.nodes[i].sortIndex, 7 + i);
+        expect(result.nodes[i].subscriptionId, 'owner');
+      }
+      expect(result.nodes.last.name, 'Footer');
+      expect(result.nodes.last.sortIndex, count + 7);
+    });
+
     test('reads every configuration of the array, named by its remarks', () {
       final outcome = reader.read(
         jsonEncode(<Map<String, Object?>>[

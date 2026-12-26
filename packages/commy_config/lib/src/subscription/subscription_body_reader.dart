@@ -272,38 +272,38 @@ class SubscriptionBodyReader {
         startIndex: startIndex,
       );
     }
-    var outcome = ParseOutcome.empty;
-    var index = startIndex;
-    for (final object in objects) {
-      final part = _readDocument(
-            object,
-            subscriptionId: subscriptionId,
-            groupId: groupId,
-            startIndex: index,
-          ) ??
-          _readEntries(
-            <Map<String, Object?>>[object],
-            const <String>[],
-            subscriptionId: subscriptionId,
-            groupId: groupId,
-            startIndex: index,
-          );
-      outcome = outcome.merge(part);
-      index += part.nodes.length;
+    Iterable<ParseOutcome> parts() sync* {
+      var index = startIndex;
+      for (final object in objects) {
+        final part = _readDocument(
+              object,
+              subscriptionId: subscriptionId,
+              groupId: groupId,
+              startIndex: index,
+            ) ??
+            _readEntries(
+              <Map<String, Object?>>[object],
+              const <String>[],
+              subscriptionId: subscriptionId,
+              groupId: groupId,
+              startIndex: index,
+            );
+        yield part;
+        index += part.nodes.length;
+      }
+      final links = _plainStrings(array);
+      if (links.isNotEmpty) {
+        yield _readEntries(
+          const <Map<String, Object?>>[],
+          links,
+          subscriptionId: subscriptionId,
+          groupId: groupId,
+          startIndex: index,
+        );
+      }
     }
-    final links = _plainStrings(array);
-    if (links.isEmpty) {
-      return outcome;
-    }
-    return outcome.merge(
-      _readEntries(
-        const <Map<String, Object?>>[],
-        links,
-        subscriptionId: subscriptionId,
-        groupId: groupId,
-        startIndex: index,
-      ),
-    );
+
+    return ParseOutcome.combine(parts());
   }
 
   /// Reads the servers of one sing-box or Xray configuration, or returns
