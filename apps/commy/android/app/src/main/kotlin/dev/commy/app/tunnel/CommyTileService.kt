@@ -123,7 +123,8 @@ class CommyTileService : TileService() {
                     ),
                 )
             } else {
-                @Suppress("DEPRECATION")
+                // The PendingIntent overload is unavailable through API 33.
+                @Suppress("DEPRECATION", "StartActivityAndCollapseDeprecated")
                 startActivityAndCollapse(intent)
             }
         }

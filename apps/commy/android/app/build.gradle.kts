@@ -177,6 +177,15 @@ android {
         }
     }
 
+    bundle {
+        language {
+            // The user can change language offline. The widget, tile and
+            // foreground notification need both locales even when the device
+            // has never requested Russian from the store.
+            enableSplit = false
+        }
+    }
+
     androidResources {
         // The app speaks Russian and English and nothing else. AndroidX,
         // Material and the plugins bring their strings in some eighty more

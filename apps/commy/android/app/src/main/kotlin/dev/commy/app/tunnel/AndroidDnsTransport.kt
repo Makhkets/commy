@@ -7,6 +7,7 @@ import android.os.CancellationSignal
 import android.system.ErrnoException
 import android.system.OsConstants
 import android.util.Log
+import androidx.annotation.RequiresApi
 import io.nekohasekai.libbox.ExchangeContext
 import io.nekohasekai.libbox.LocalDNSTransport
 import kotlinx.coroutines.Dispatchers
@@ -185,6 +186,7 @@ internal class AndroidDnsTransport(
      */
     private fun underlyingNetwork(): Network? = monitor.defaultNetwork
 
+    @RequiresApi(Build.VERSION_CODES.Q)
     private fun report(ctx: ExchangeContext, error: DnsResolver.DnsException) {
         val cause = error.cause
         if (cause is ErrnoException) {
