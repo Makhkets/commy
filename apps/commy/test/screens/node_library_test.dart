@@ -46,6 +46,8 @@ void main() {
     Size size = const Size(390, 1050),
     double scale = 1,
     double keyboardHeight = 0,
+    ValueNotifier<double>? keyboard,
+    SubscriptionUserInfo? quota,
   }) async {
     tester.view
       ..physicalSize = size
@@ -54,20 +56,28 @@ void main() {
     final harness = CommyTestHarness(
       nodes: nodes ?? [amsterdam, berlin],
       subscriptions: [
-        testSubscription().copyWith(isCollapsed: collapsed),
+        testSubscription().copyWith(isCollapsed: collapsed, userInfo: quota),
       ],
       settings: AppSettings(hideUnavailable: hideUnavailable),
     );
     addTearDown(harness.dispose);
     await harness.settingsRepository.writeSelectedNodeId(amsterdam.id);
+    final inset = keyboard ?? ValueNotifier<double>(keyboardHeight);
+    if (keyboard == null) {
+      addTearDown(inset.dispose);
+    }
     await tester.pumpWidget(
       harness.wrap(
-        MediaQuery(
-          data: MediaQueryData(
-            size: size,
-            viewInsets: EdgeInsets.only(bottom: keyboardHeight),
-            textScaler: TextScaler.linear(scale),
-            disableAnimations: true,
+        ValueListenableBuilder<double>(
+          valueListenable: inset,
+          builder: (_, height, child) => MediaQuery(
+            data: MediaQueryData(
+              size: size,
+              viewInsets: EdgeInsets.only(bottom: height),
+              textScaler: TextScaler.linear(scale),
+              disableAnimations: true,
+            ),
+            child: child!,
           ),
           child: const HomeScreen(),
         ),
@@ -243,6 +253,66 @@ void main() {
     final button = tester.getCenter(command(t.home.search.onlyFavorites));
     expect(field.dy, button.dy);
     expect(button.dx, greaterThan(field.dx));
+  });
+
+  testWidgets('the search field clears the results in short two-pane mode',
+      (tester) async {
+    // Android 16 with a 200% font and landscape keyboard leaves 126dp.
+    final keyboard = ValueNotifier<double>(0);
+    addTearDown(keyboard.dispose);
+    await pumpLibrary(
+      tester,
+      size: const Size(914, 411),
+      scale: 2,
+      keyboard: keyboard,
+    );
+    final search = find.byType(SearchField);
+    EditableText field() =>
+        tester.widget<EditableText>(find.byType(EditableText));
+    await tester.enterText(search, 'Berlin');
+    final focus = field().focusNode;
+    keyboard.value = 285;
+    await settle(tester);
+    expect(field().focusNode, same(focus));
+    expect(focus.hasFocus, isTrue);
+    expect(field().controller.text, 'Berlin');
+    expect(command(t.home.search.onlyFavorites), findsNothing);
+    expect(find.text(berlin.name).hitTestable(), findsOneWidget);
+    expect(find.text(testSubscription().name), findsNothing);
+    final list = find.byType(ListView);
+    final resultsTop = tester.getTopLeft(list).dy;
+    expect(tester.getBottomLeft(search).dy, lessThanOrEqualTo(resultsTop));
+    final clear = command(t.a11y.clearField);
+    expect(tester.getBottomLeft(clear).dy, lessThanOrEqualTo(resultsTop));
+    expect(
+      tester.getSize(list).height,
+      greaterThanOrEqualTo(CommySizes.minTapTarget),
+    );
+    keyboard.value = 0;
+    await settle(tester);
+    expect(command(t.home.search.onlyFavorites), findsOneWidget);
+    expect(find.text(testSubscription().name), findsOneWidget);
+    expect(field().controller.text, 'Berlin');
+    keyboard.value = 285;
+    await settle(tester);
+    await tester.tap(clear);
+    await settle(tester);
+    expect(field().controller.text, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a short search keeps the subscription warning visible',
+      (tester) async {
+    await pumpLibrary(
+      tester,
+      size: const Size(914, 411),
+      scale: 2,
+      keyboardHeight: 285,
+      quota: const SubscriptionUserInfo(download: 99, total: 100),
+    );
+    await tester.enterText(find.byType(SearchField), 'Berlin');
+    await settle(tester);
+    expect(find.text(testSubscription().name).hitTestable(), findsOneWidget);
   });
 
   testWidgets('a landscape keyboard leaves results reachable', (tester) async {

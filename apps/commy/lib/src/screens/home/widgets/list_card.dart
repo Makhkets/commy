@@ -18,13 +18,13 @@ class ListCard extends StatelessWidget {
         endsGroup = true,
         insetOnly = true;
 
-  /// A row continuing the surface of an earlier header.
+  /// A row, normally continuing the surface of an earlier header.
   const ListCard.row({
     required this.child,
     required this.endsGroup,
+    this.startsGroup = false,
     super.key,
-  })  : startsGroup = false,
-        insetOnly = false;
+  }) : insetOnly = false;
 
   /// Content of this part of the list.
   final Widget child;

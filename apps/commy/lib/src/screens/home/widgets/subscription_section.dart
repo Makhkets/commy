@@ -58,6 +58,28 @@ class SubscriptionSection extends ConsumerWidget {
   /// on the next measurement.
   final List<ProxyNode>? allNodes;
 
+  /// A short keyboard search can defer the title of a single source, but
+  /// never a move, a panel message, an expiry warning or the stop action.
+  static bool canDeferHeader(WidgetRef ref, Subscription subscription) {
+    final id = subscription.id;
+    final notices = ref.watch(
+      panelNoticesProvider.select((all) => all[id]?.isNotEmpty ?? false),
+    );
+    final measuring = ref.watch(
+      measurementProvider.select((state) => state.scopeId == id),
+    );
+    final health = ref.watch(
+      clockProvider.select(
+        (clock) =>
+            _healthOf(subscription.userInfo, clock.value ?? DateTime.now()),
+      ),
+    );
+    return subscription.recovery?.pending == null &&
+        !notices &&
+        !measuring &&
+        health == SubscriptionHealth.ok;
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = Translations.of(context);
@@ -401,7 +423,10 @@ class SubscriptionSection extends ConsumerWidget {
 
   /// Tone of the card. Warns **before** the quota or the term runs out, which
   /// is the whole point of showing them.
-  SubscriptionHealth _healthOf(SubscriptionUserInfo? info, DateTime now) {
+  static SubscriptionHealth _healthOf(
+    SubscriptionUserInfo? info,
+    DateTime now,
+  ) {
     if (info == null) {
       return SubscriptionHealth.ok;
     }

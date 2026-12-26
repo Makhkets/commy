@@ -238,6 +238,38 @@ void main() {
     extra: <Override>[liveTraffic],
   );
 
+  // Only the window above the keyboard is photographed. The Android 16
+  // landscape keyboard occupies the other 285 logical pixels.
+  screenGolden(
+    'home_landscape_search',
+    size: const Size(914, 126),
+    screen: const ClipRect(
+      child: OverflowBox(
+        alignment: Alignment.topCenter,
+        minHeight: 411,
+        maxHeight: 411,
+        child: MediaQuery(
+          data: MediaQueryData(
+            size: Size(914, 411),
+            viewInsets: EdgeInsets.only(bottom: 285),
+            textScaler: TextScaler.linear(2),
+            disableAnimations: true,
+          ),
+          child: HomeScreen(),
+        ),
+      ),
+    ),
+    harness: () => CommyTestHarness(
+      nodes: nodes,
+      subscriptions: [subscription],
+    ),
+    status: const TunnelStatus.idle(),
+    act: (tester) async {
+      await tester.enterText(find.byType(SearchField), 'Amsterdam');
+      await settle(tester);
+    },
+  );
+
   screenGolden(
     'home_favorites',
     screen: const HomeScreen(),

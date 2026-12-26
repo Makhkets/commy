@@ -18,6 +18,7 @@ class ListToolbar extends ConsumerStatefulWidget {
     required this.favoritesOnly,
     required this.onToggleFavorites,
     this.autofocus = false,
+    this.singleLine = false,
     super.key,
   });
 
@@ -35,6 +36,9 @@ class ListToolbar extends ConsumerStatefulWidget {
 
   /// True when the user explicitly opened search on a phone.
   final bool autofocus;
+
+  /// Defer controls that need a second line until the keyboard is hidden.
+  final bool singleLine;
 
   @override
   ConsumerState<ListToolbar> createState() => _ListToolbarState();
@@ -126,7 +130,13 @@ class _ListToolbarState extends ConsumerState<ListToolbar> {
             return Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: [search, SizedBox(height: spacing.s1), controls],
+              children: [
+                search,
+                if (!widget.singleLine) ...[
+                  SizedBox(height: spacing.s1),
+                  controls,
+                ],
+              ],
             );
           }
           return Row(

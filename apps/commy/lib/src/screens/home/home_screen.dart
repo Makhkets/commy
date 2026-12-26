@@ -113,7 +113,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final canSearch = (nodes.value?.length ?? 0) > 1;
     final searching = canSearch && !apart && _showSearch;
     // The scaffold consumes the keyboard inset before building its body.
-    final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final insets = MediaQuery.viewInsetsOf(context);
+    final keyboard = insets.bottom > 0;
+    final available = MediaQuery.sizeOf(context).height -
+        MediaQuery.paddingOf(context).vertical -
+        insets.vertical;
+    // Leave the field and the results an uninterrupted tap target each.
+    // The IME on a rotated phone can leave less than three rows in total.
+    final shortSearch = keyboard &&
+        canSearch &&
+        (searching || apart) &&
+        available < CommySizes.appBarHeight + CommySizes.minTapTarget * 3;
     ref.listen<AsyncValue<List<ProxyNode>>>(nodesProvider, (_, next) {
       if (_showSearch && next.hasValue && next.requireValue.length < 2) {
         setState(() => _showSearch = false);
@@ -131,35 +141,39 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         destinations: AppSection.destinationsFor(t),
         selectedIndex: AppSection.home.index,
         onDestinationSelected: (index) => AppSection.select(context, index),
-        appBar: CommyAppBar(
-          title: t.app.wordmark,
-          leading: <Widget>[
-            // Wider screens have settings in the navigation rail.
-            if (context.layoutSize.isCompact)
-              CommyIconButton(
-                icon: CommyIcons.settings,
-                semanticLabel: t.a11y.settings,
-                tooltip: t.settings.title,
-                onPressed: () => context.go(AppRoutes.settings),
+        appBar: shortSearch
+            ? null
+            : CommyAppBar(
+                title: t.app.wordmark,
+                leading: <Widget>[
+                  // Wider screens have settings in the navigation rail.
+                  if (context.layoutSize.isCompact)
+                    CommyIconButton(
+                      icon: CommyIcons.settings,
+                      semanticLabel: t.a11y.settings,
+                      tooltip: t.settings.title,
+                      onPressed: () => context.go(AppRoutes.settings),
+                    ),
+                ],
+                actions: <Widget>[
+                  if (canSearch && !apart)
+                    CommyIconButton(
+                      icon: searching ? CommyIcons.close : CommyIcons.search,
+                      semanticLabel:
+                          searching ? t.home.search.close : t.common.search,
+                      tooltip:
+                          searching ? t.home.search.close : t.common.search,
+                      onPressed: () =>
+                          setState(() => _showSearch = !_showSearch),
+                    ),
+                  CommyIconButton(
+                    icon: CommyIcons.add,
+                    semanticLabel: t.a11y.addServer,
+                    tooltip: t.import.title,
+                    onPressed: () => _openImport(context, ref),
+                  ),
+                ],
               ),
-          ],
-          actions: <Widget>[
-            if (canSearch && !apart)
-              CommyIconButton(
-                icon: searching ? CommyIcons.close : CommyIcons.search,
-                semanticLabel:
-                    searching ? t.home.search.close : t.common.search,
-                tooltip: searching ? t.home.search.close : t.common.search,
-                onPressed: () => setState(() => _showSearch = !_showSearch),
-              ),
-            CommyIconButton(
-              icon: CommyIcons.add,
-              semanticLabel: t.a11y.addServer,
-              tooltip: t.import.title,
-              onPressed: () => _openImport(context, ref),
-            ),
-          ],
-        ),
         detail: apart ? const _ConnectionPane() : null,
         body: AsyncSection<List<ProxyNode>>(
           value: nodes,
@@ -185,6 +199,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   nodes: all,
                   hasConnectionPane: apart,
                   keyboard: keyboard,
+                  shortSearch: shortSearch,
                   showSearch: searching || apart,
                   onChosen: searching
                       ? () => setState(() => _showSearch = false)
@@ -500,6 +515,7 @@ class _HomeContent extends ConsumerStatefulWidget {
     required this.nodes,
     required this.hasConnectionPane,
     required this.keyboard,
+    required this.shortSearch,
     required this.showSearch,
     required this.onChosen,
   });
@@ -508,6 +524,7 @@ class _HomeContent extends ConsumerStatefulWidget {
   final List<ProxyNode> nodes;
   final bool hasConnectionPane;
   final bool keyboard;
+  final bool shortSearch;
   final bool showSearch;
   final VoidCallback? onChosen;
 
@@ -591,28 +608,39 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
 
     // Only the visible rows build NodeTiles, resolve tags or listen to the
     // tunnel. In particular a 1,000-server subscription is not one Column.
-    void addServers(List<ProxyNode> servers) {
+    void addServers(List<ProxyNode> servers, {bool standalone = false}) {
       for (final node in servers) {
         rows.add(
           (_) => ListCard.row(
             key: ValueKey(node.id),
+            startsGroup: standalone && identical(node, servers.first),
             endsGroup: identical(node, servers.last),
             child: NodeRow(
               node: node,
               isActive: node.id == activeId,
-              onChosen: widget.onChosen,
+              onChosen: widget.onChosen ??
+                  (keyboard ? FocusScope.of(context).unfocus : null),
             ),
           ),
         );
       }
     }
 
+    // If only one source exists, a keyboard search can put the first
+    // match immediately under the field without losing its provenance.
+    final shortQuery = widget.shortSearch && _query.trim().isNotEmpty;
     var shown = manual.length;
     for (final subscription in subscriptions) {
       final all = byOwner[subscription.id] ?? const <ProxyNode>[];
       final own = filter.apply(all, subscriptionName: subscription.name);
       shown += own.length;
       if (filter.isSearching && own.isEmpty) {
+        continue;
+      }
+      if (shortQuery &&
+          autoInside &&
+          SubscriptionSection.canDeferHeader(ref, subscription)) {
+        addServers(own, standalone: true);
         continue;
       }
       final expanded = filter.isSearching || !subscription.isCollapsed;
@@ -642,7 +670,9 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
       }
       rows.add((_) => SizedBox(height: spacing.s4));
     }
-    if (manual.isNotEmpty) {
+    if (manual.isNotEmpty && shortQuery && subscriptions.isEmpty) {
+      addServers(manual, standalone: true);
+    } else if (manual.isNotEmpty) {
       rows.add(
         (_) => ListCard(
           endsGroup: false,
@@ -676,6 +706,7 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
 
     final list = ListView.builder(
       controller: _scroll,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: EdgeInsets.only(bottom: spacing.s10),
       itemCount: rows.length,
       itemBuilder: (context, index) => rows[index](context),
@@ -691,6 +722,7 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
       child: ListToolbar(
         query: _query,
         autofocus: !widget.hasConnectionPane,
+        singleLine: widget.shortSearch,
         favoritesOnly: _favoritesOnly,
         onQueryChanged: (value) => _changeFilter(() => _query = value),
         onToggleFavorites: () =>
@@ -701,13 +733,14 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
       builder: (context, constraints) {
         // Keep a result reachable even in landscape with the IME open.
         final room = constraints.maxHeight - CommySizes.minTapTarget;
+        final toolbarHeight =
+            room < CommySizes.minTapTarget ? constraints.maxHeight / 2 : room;
         return Column(
           children: [
             ConstrainedBox(
               constraints: BoxConstraints(
-                maxHeight: room < CommySizes.minTapTarget
-                    ? constraints.maxHeight / 2
-                    : room,
+                maxHeight:
+                    widget.shortSearch ? constraints.maxHeight : toolbarHeight,
               ),
               child: SingleChildScrollView(primary: false, child: toolbar),
             ),
