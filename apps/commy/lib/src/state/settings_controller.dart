@@ -3,8 +3,8 @@ import 'dart:async';
 import 'package:commy/src/di/infrastructure_providers.dart';
 import 'package:commy/src/di/repository_providers.dart';
 import 'package:commy/src/i18n/device_locale.dart';
-import 'package:commy/src/state/ip_check_endpoint.dart';
 import 'package:commy/src/state/library_providers.dart';
+import 'package:commy/src/state/service_endpoint.dart';
 import 'package:commy_domain/commy_domain.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -175,11 +175,22 @@ class SettingsController extends Notifier<CommyFailure?> {
 
   /// Saves only public endpoints. This setting lives outside the keystore.
   Future<bool> setIpCheckUrl(String input) async {
-    final url = IpCheckEndpoint.parse(input);
+    final url = ServiceEndpoint.ip.parse(input);
     if (url == null) {
       return false;
     }
     return _update((current) => current.copyWith(ipCheckUrl: url.toString()));
+  }
+
+  /// Sets the existing through-proxy probe target. The URL is not secret.
+  Future<bool> setLatencyProbeUrl(String input) async {
+    final url = ServiceEndpoint.latency.parse(input);
+    if (url == null) {
+      return false;
+    }
+    return _update(
+      (current) => current.copyWith(latencyProbeUrl: url.toString()),
+    );
   }
 
   /// Connects when the application opens.

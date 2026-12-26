@@ -1,5 +1,5 @@
 import 'package:commy/src/di/repository_providers.dart';
-import 'package:commy/src/state/ip_check_endpoint.dart';
+import 'package:commy/src/state/service_endpoint.dart';
 import 'package:commy/src/state/settings_controller.dart';
 import 'package:commy_domain/commy_domain.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -80,6 +80,28 @@ void main() {
     expect((await store.read()).valueOrNull?.ipCheckUrl, isEmpty);
   });
 
+  test('a custom probe never changes the IP lookup or ping method', () async {
+    const probe = 'http://203.0.113.10:8080/generate_204';
+    const ip = 'https://ip.example/check';
+    await Future.wait([
+      controller.setIpCheckUrl(ip),
+      controller.setLatencyProbeUrl(' $probe '),
+      controller.setPingMethod(PingMethod.tcp),
+    ]);
+    final stored = (await store.read()).valueOrNull!;
+    expect(stored.ipCheckUrl, ip);
+    expect(stored.latencyProbeUrl, probe);
+    expect(stored.pingMethod, PingMethod.tcp);
+    expect(
+      await controller.setLatencyProbeUrl(AppSettings.defaultLatencyProbeUrl),
+      isTrue,
+    );
+    expect(
+      (await store.read()).valueOrNull!.latencyProbeUrl,
+      AppSettings.defaultLatencyProbeUrl,
+    );
+  });
+
   test('public service addresses can be IPv4, IPv6 or named hosts', () {
     for (final input in [
       'https://exit.example',
@@ -87,14 +109,19 @@ void main() {
       'https://[2001:db8::1]/api/ip.json',
       ' https://ip.example/v1/ip ',
     ]) {
-      expect(IpCheckEndpoint.parse(input), isNotNull, reason: input);
+      for (final service in ServiceEndpoint.values) {
+        expect(service.parse(input), isNotNull, reason: input);
+      }
     }
   });
 
   test('malformed, secret or non-HTTPS links do not reach storage', () async {
     for (final input in [
       '',
-      'http://exit.example/ip',
+      'http://probe.example/sub/abc',
+      'http://[::1]:65536/',
+      'http://user:pass@probe.example',
+      'http://probe.example/generate_204?key=hidden',
       'vless://person@exit.example',
       'https:///ip',
       'https://-invalid.example',
@@ -114,7 +141,13 @@ void main() {
       'https://exit.example/sub/11111111-2222-3333-4444-555555555555',
     ]) {
       expect(await controller.setIpCheckUrl(input), isFalse, reason: input);
+      expect(
+        await controller.setLatencyProbeUrl(input),
+        isFalse,
+        reason: input,
+      );
     }
+    expect(await controller.setIpCheckUrl('http://exit.example/ip'), isFalse);
     expect(store.writes, 0);
   });
 }

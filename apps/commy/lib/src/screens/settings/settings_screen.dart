@@ -6,9 +6,10 @@ import 'package:commy/src/router/app_routes.dart';
 import 'package:commy/src/router/app_sections.dart';
 import 'package:commy/src/screens/home/widgets/node_row.dart';
 import 'package:commy/src/screens/settings/backup_section.dart';
-import 'package:commy/src/screens/settings/ip_check_sheet.dart';
 import 'package:commy/src/screens/settings/rule_sets_screen.dart';
+import 'package:commy/src/screens/settings/service_address_sheet.dart';
 import 'package:commy/src/state/library_providers.dart';
+import 'package:commy/src/state/service_endpoint.dart';
 import 'package:commy/src/state/settings_controller.dart';
 import 'package:commy/src/widgets/async_section.dart';
 import 'package:commy/src/widgets/confirm_sheet.dart';
@@ -362,6 +363,14 @@ class _Body extends ConsumerWidget {
             title: t.settings.silence.probeHost,
             subtitle: _hostText(t, settings.latencyProbeUrl),
             isMonospaceSubtitle: true,
+            onTap: () => unawaited(
+              ServiceAddressSheet.show(
+                context,
+                settings.latencyProbeUrl,
+                controller,
+                service: ServiceEndpoint.latency,
+              ),
+            ),
           ),
           for (final method in PingMethod.values)
             SettingsTile(
@@ -528,7 +537,7 @@ List<SettingsTile> _networkRows(
         title: t.settings.silence.editIpCheck,
         subtitle: t.settings.silence.endpointHint,
         onTap: () => unawaited(
-          IpCheckSheet.show(context, settings.ipCheckUrl, controller),
+          ServiceAddressSheet.show(context, settings.ipCheckUrl, controller),
         ),
       ),
     SettingsTile(

@@ -1,8 +1,14 @@
 /// Public service addresses may be saved in preferences. Never accept
 /// credentials, fragments, tracking parameters or opaque access links.
-abstract final class IpCheckEndpoint {
-  /// Returns an absolute HTTPS service URL or null, without making a request.
-  static Uri? parse(String input) {
+enum ServiceEndpoint {
+  /// The on-demand IP lookup accepts HTTPS only.
+  ip,
+
+  /// The connectivity test also supports the core's HTTP 204 probes.
+  latency;
+
+  /// Validates an absolute public service URL without making a request.
+  Uri? parse(String input) {
     final value = input.trim();
     // Uri normalizes a trailing colon away and its port getter can throw
     // for an arbitrarily large integer. Check the original authority first.
@@ -11,7 +17,7 @@ abstract final class IpCheckEndpoint {
     }
     final uri = Uri.tryParse(value);
     if (uri == null ||
-        uri.scheme != 'https' ||
+        (uri.scheme != 'https' && !(this == latency && uri.scheme == 'http')) ||
         !uri.hasAuthority ||
         uri.host.isEmpty ||
         uri.userInfo.isNotEmpty ||
@@ -29,7 +35,7 @@ abstract final class IpCheckEndpoint {
   }
 
   static final _address = RegExp(
-    r'^https://(?:[a-z0-9.-]+|\[[0-9a-f:.]+\])(?::[0-9]{1,5})?'
+    r'^https?://(?:[a-z0-9.-]+|\[[0-9a-f:.]+\])(?::[0-9]{1,5})?'
     r'(?:/[a-z0-9_.~-]*)*$',
     caseSensitive: false,
   );

@@ -1,15 +1,24 @@
 import 'dart:async';
 
 import 'package:commy/gen/strings.g.dart';
-import 'package:commy/src/state/ip_check_endpoint.dart';
+import 'package:commy/src/state/service_endpoint.dart';
 import 'package:commy/src/state/settings_controller.dart';
+import 'package:commy_domain/commy_domain.dart';
 import 'package:commy_ui/commy_ui.dart';
 import 'package:flutter/material.dart';
 
-/// Edits the service used by an explicit IP check. Saving does not probe it.
-class IpCheckSheet extends StatefulWidget {
+/// Edits a public service address without issuing a test request.
+class ServiceAddressSheet extends StatefulWidget {
   /// Creates the editor.
-  const IpCheckSheet({required this.current, required this.onSave, super.key});
+  const ServiceAddressSheet({
+    required this.current,
+    required this.onSave,
+    this.service = ServiceEndpoint.ip,
+    super.key,
+  });
+
+  /// Determines the allowed URL schemes, explanation and default address.
+  final ServiceEndpoint service;
 
   /// Last configured address. A legacy private URL is never echoed here.
   final String current;
@@ -21,24 +30,36 @@ class IpCheckSheet extends StatefulWidget {
   static Future<void> show(
     BuildContext context,
     String current,
-    SettingsController controller,
-  ) =>
+    SettingsController controller, {
+    ServiceEndpoint service = ServiceEndpoint.ip,
+  }) =>
       CommySheet.show<void>(
         context: context,
-        title: Translations.of(context).settings.silence.editIpCheck,
-        builder: (_) =>
-            IpCheckSheet(current: current, onSave: controller.setIpCheckUrl),
+        title: switch (service) {
+          ServiceEndpoint.ip =>
+            Translations.of(context).settings.silence.editIpCheck,
+          ServiceEndpoint.latency =>
+            Translations.of(context).settings.silence.probeHost,
+        },
+        builder: (_) => ServiceAddressSheet(
+          service: service,
+          current: current,
+          onSave: switch (service) {
+            ServiceEndpoint.ip => controller.setIpCheckUrl,
+            ServiceEndpoint.latency => controller.setLatencyProbeUrl,
+          },
+        ),
       );
 
   @override
-  State<IpCheckSheet> createState() => _IpCheckSheetState();
+  State<ServiceAddressSheet> createState() => _ServiceAddressSheetState();
 }
 
 enum _Problem { invalid, storage }
 
-class _IpCheckSheetState extends State<IpCheckSheet> {
+class _ServiceAddressSheetState extends State<ServiceAddressSheet> {
   late final _value = TextEditingController(
-    text: IpCheckEndpoint.parse(widget.current)?.toString() ?? '',
+    text: widget.service.parse(widget.current)?.toString() ?? '',
   );
   _Problem? _problem;
   bool _saving = false;
@@ -53,7 +74,7 @@ class _IpCheckSheetState extends State<IpCheckSheet> {
     if (_saving) {
       return;
     }
-    if (IpCheckEndpoint.parse(_value.text) == null) {
+    if (widget.service.parse(_value.text) == null) {
       setState(() => _problem = _Problem.invalid);
       return;
     }
@@ -79,6 +100,10 @@ class _IpCheckSheetState extends State<IpCheckSheet> {
   Widget build(BuildContext context) {
     final t = Translations.of(context);
     final labels = t.settings.silence;
+    final ip = widget.service == ServiceEndpoint.ip;
+    final defaultUrl = ip
+        ? SettingsController.defaultIpCheckUrl
+        : AppSettings.defaultLatencyProbeUrl;
     final spacing = context.spacing;
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: spacing.s5),
@@ -90,11 +115,25 @@ class _IpCheckSheetState extends State<IpCheckSheet> {
             controller: _value,
             autofocus: true,
             enabled: !_saving,
-            labelText: labels.endpointLabel,
-            helperText: labels.endpointHelp,
-            hintText: SettingsController.defaultIpCheckUrl,
+            labelText: ip ? labels.endpointLabel : labels.probeLabel,
+            helperText: ip ? labels.endpointHelp : labels.probeHelp,
+            hintText: defaultUrl,
+            suffix: ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _value,
+              builder: (context, value, _) => value.text.isEmpty || _saving
+                  ? const SizedBox.shrink()
+                  : CommyIconButton(
+                      icon: CommyIcons.close,
+                      semanticLabel: t.a11y.clearField,
+                      onPressed: () {
+                        _value.clear();
+                        setState(() => _problem = null);
+                      },
+                    ),
+            ),
             errorText: switch (_problem) {
-              _Problem.invalid => labels.endpointInvalid,
+              _Problem.invalid =>
+                ip ? labels.endpointInvalid : labels.probeInvalid,
               _Problem.storage => labels.endpointSaveFailed,
               null => null,
             },
@@ -121,7 +160,11 @@ class _IpCheckSheetState extends State<IpCheckSheet> {
             onPressed: _saving
                 ? null
                 : () {
-                    _value.text = SettingsController.defaultIpCheckUrl;
+                    _value.value = TextEditingValue(
+                      text: defaultUrl,
+                      selection:
+                          TextSelection.collapsed(offset: defaultUrl.length),
+                    );
                     setState(() => _problem = null);
                   },
           ),

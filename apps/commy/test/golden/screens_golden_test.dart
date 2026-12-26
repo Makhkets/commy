@@ -13,11 +13,12 @@ import 'package:commy/src/screens/home/widgets/user_agent_sheet.dart';
 import 'package:commy/src/screens/import/qr_scan_sheet.dart';
 import 'package:commy/src/screens/settings/about_screen.dart';
 import 'package:commy/src/screens/settings/backup_password_sheet.dart';
-import 'package:commy/src/screens/settings/ip_check_sheet.dart';
 import 'package:commy/src/screens/settings/routing_screen.dart';
+import 'package:commy/src/screens/settings/service_address_sheet.dart';
 import 'package:commy/src/screens/settings/settings_screen.dart';
 import 'package:commy/src/state/measurement_controller.dart';
 import 'package:commy/src/state/measurement_report.dart';
+import 'package:commy/src/state/service_endpoint.dart';
 import 'package:commy/src/state/tunnel_controller.dart';
 import 'package:commy/src/widgets/notice_host.dart';
 import 'package:commy/src/widgets/toast_messenger.dart';
@@ -603,8 +604,25 @@ void main() {
         alignment: Alignment.bottomCenter,
         child: CommySheetSurface(
           title: t.settings.silence.editIpCheck,
-          child: IpCheckSheet(
+          child: ServiceAddressSheet(
             current: 'https://exit.example/ip',
+            onSave: (_) async => true,
+          ),
+        ),
+      ),
+    ),
+  );
+  screenGolden(
+    'proxy_check_service',
+    size: const Size(390, 560),
+    screen: Scaffold(
+      body: Align(
+        alignment: Alignment.bottomCenter,
+        child: CommySheetSurface(
+          title: t.settings.silence.probeHost,
+          child: ServiceAddressSheet(
+            service: ServiceEndpoint.latency,
+            current: AppSettings.defaultLatencyProbeUrl,
             onSave: (_) async => true,
           ),
         ),

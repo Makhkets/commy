@@ -457,6 +457,9 @@
     "about": "About",
     "aboutSubtitle": "Version, core, licences",
     "silence": {
+      "probeLabel": "Public HTTP or HTTPS URL",
+      "probeHelp": "Connection checks, GET tests and Auto open this URL through the proxy. Use a short response such as HTTP 204. The URL is stored in settings. Keep subscriptions and keys out of this field.",
+      "probeInvalid": "Enter an HTTP or HTTPS URL without credentials, query parameters or a fragment.",
       "probeHost": "Proxy test destination",
       "editIpCheck": "IP check service",
       "endpointLabel": "Public HTTPS URL",

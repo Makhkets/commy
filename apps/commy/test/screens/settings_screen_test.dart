@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:commy/gen/strings.g.dart';
 import 'package:commy/src/di/infrastructure_providers.dart';
 import 'package:commy/src/di/repository_providers.dart';
-import 'package:commy/src/screens/settings/ip_check_sheet.dart';
+import 'package:commy/src/screens/settings/service_address_sheet.dart';
 import 'package:commy/src/screens/settings/settings_screen.dart';
 import 'package:commy/src/state/library_providers.dart';
 import 'package:commy/src/state/settings_controller.dart';
@@ -248,6 +248,61 @@ void main() {
     expect(find.text(t.settings.silence.editIpCheck), findsNothing);
   });
 
+  testWidgets('the proxy test accepts a custom target and can reset it',
+      (tester) async {
+    final labels = t.settings.silence;
+    await pumpScreen(tester);
+    await tester.tap(find.text(labels.probeHost));
+    await tester.pumpAndSettle();
+    final input = find.byType(CommyTextField);
+    expect(find.text(labels.probeHelp), findsOneWidget);
+    expect(find.text(AppSettings.defaultLatencyProbeUrl), findsWidgets);
+    await tester.tap(find.bySemanticsLabel(t.a11y.clearField));
+    await tester.pumpAndSettle();
+    expect(tester.widget<CommyTextField>(input).controller!.text, isEmpty);
+    await tester.enterText(input, 'https://user:pass@proxy.example/ping');
+    await tester.tap(find.text(t.common.save));
+    await tester.pumpAndSettle();
+    expect(find.text(labels.probeInvalid), findsOneWidget);
+    expect(
+      (await stored()).latencyProbeUrl,
+      AppSettings.defaultLatencyProbeUrl,
+    );
+    const service = 'http://203.0.113.10/digest';
+    await tester.enterText(input, service);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(find.byType(ServiceAddressSheet), findsNothing);
+    expect((await stored()).latencyProbeUrl, service);
+    expect(find.textContaining('203.0.113.10'), findsOneWidget);
+    expect(find.textContaining('digest'), findsNothing);
+    await tester.tap(find.text(labels.probeHost));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(labels.endpointReset));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(t.common.save));
+    await tester.pumpAndSettle();
+    expect(
+      (await stored()).latencyProbeUrl,
+      AppSettings.defaultLatencyProbeUrl,
+    );
+  });
+
+  testWidgets('private legacy probes stay hidden even inside the editor',
+      (tester) async {
+    await pumpScreen(
+      tester,
+      settings: const AppSettings(
+        latencyProbeUrl: 'https://probe.example/ping?token=never-echo',
+      ),
+    );
+    await tester.tap(find.text(t.settings.silence.probeHost));
+    await tester.pumpAndSettle();
+    final input = tester.widget<CommyTextField>(find.byType(CommyTextField));
+    expect(input.controller!.text, isEmpty);
+    expect(find.textContaining('never-echo'), findsNothing);
+  });
+
   testWidgets('the IP editor validates, saves and resets without a probe',
       (tester) async {
     final labels = t.settings.silence;
@@ -266,7 +321,7 @@ void main() {
     await tester.enterText(input, '  $service  ');
     await tester.tap(find.text(t.common.save));
     await tester.pumpAndSettle();
-    expect(find.byType(IpCheckSheet), findsNothing);
+    expect(find.byType(ServiceAddressSheet), findsNothing);
     expect((await stored()).ipCheckUrl, service);
     expect(find.textContaining('exit.example'), findsOneWidget);
     expect(find.textContaining('/v1/ip'), findsNothing);
