@@ -40,6 +40,11 @@
     <string name="widget_description">Commy: состояние туннеля и кнопка подключения</string>
     <string name="widget_connect">Подключить</string>
     <string name="widget_disconnect">Отключить</string>
+    <string name="widget_cancel">Отменить</string>
+    <string name="widget_idle_short">Выкл.</string>
+    <string name="widget_connected_short">Вкл.</string>
+    <string name="widget_starting_short">Вкл…</string>
+    <string name="widget_stopping_short">Выкл…</string>
     <string name="widget_wait">Подождите…</string>
 
     <!-- Launcher shortcuts (long press on the icon). AppShortcuts.kt. -->

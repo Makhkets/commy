@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The widget's two existing type sizes, shared by XML and RemoteViews. -->
+<resources>
+    <dimen name="widget_action_text">14sp</dimen>
+    <dimen name="widget_status_text">16sp</dimen>
+</resources>

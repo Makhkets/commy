@@ -218,7 +218,7 @@ XRAY_BIN=/path/to/xray scripts/xhttp_interop.sh                                 
 друга. Описание релиза — короткое (просьба владельца).
 
 Шесть пакетов, **2763** Dart-теста (334 golden на Linux),
-**150 JVM-тестов Android** и 89 Go-тестов, чистый анализ,
+**155 JVM-тестов Android** и 89 Go-тестов, чистый анализ,
 ядро sing-box под три ABI **с транспортом XHTTP** (включая второй маршрут
 `downloadSettings`) и **своим пакетом `core/mobile`** рядом с libbox, Android-туннель (`VpnService`,
 `PlatformInterface` 15/15, `BootReceiver`, плитка, Doze, **блокирующий TUN под

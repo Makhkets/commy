@@ -194,6 +194,10 @@ jobs:
         working-directory: apps/commy/android
         run: ./gradlew :app:testDebugUnitTest --console=plain
 
+      - name: Check Android API guards and RemoteViews layouts
+        working-directory: apps/commy/android
+        run: ./gradlew :app:lintDebug --console=plain
+
       - name: Upload Kotlin test reports
         if: failure()
         uses: actions/upload-artifact@v7
