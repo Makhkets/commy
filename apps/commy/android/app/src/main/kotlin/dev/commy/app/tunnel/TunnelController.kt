@@ -219,9 +219,9 @@ internal object TunnelController {
      * an unreachable node and a broken app have to look different, and
      * `MeasureLatencyUseCase` draws a dash for null.
      */
-    suspend fun urlTest(group: String, tag: String, timeoutMs: Long): Long? {
+    suspend fun urlTest(probe: LiveProbe): Long? {
         val running = service ?: throw notRunning(Wire.Methods.URL_TEST)
-        return running.urlTest(group, tag, timeoutMs)
+        return running.urlTest(probe)
     }
 
     /** The last groups the core reported, or an empty array when it is not up. */

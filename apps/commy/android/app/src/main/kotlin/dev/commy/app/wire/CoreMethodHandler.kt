@@ -9,6 +9,7 @@ import android.provider.Settings
 import dev.commy.app.AppShortcuts
 import dev.commy.app.tunnel.AppLanguage
 import dev.commy.app.tunnel.BootReceiver
+import dev.commy.app.tunnel.LiveProbe
 import dev.commy.app.tunnel.ServerProbes
 import dev.commy.app.tunnel.TunnelController
 import dev.commy.app.tunnel.TunnelNotifications
@@ -96,16 +97,7 @@ internal class CoreMethodHandler(
 
         Wire.Methods.URL_TEST -> {
             val request = jsonArgument(call)
-            // `url` is in the request and deliberately unused: libbox measures
-            // a group against the probe the config gave that group, and there
-            // is no per-call override. It stays on the wire so the Dart side
-            // keeps one shape for every platform.
-            val delay = TunnelController.urlTest(
-                group = request.optString(Wire.Keys.GROUP, DEFAULT_GROUP)
-                    .ifBlank { DEFAULT_GROUP },
-                tag = request.getString(Wire.Keys.TAG),
-                timeoutMs = request.optLong(Wire.Keys.TIMEOUT_MS, DEFAULT_TIMEOUT_MS),
-            )
+            val delay = TunnelController.urlTest(LiveProbe(request, DEFAULT_TIMEOUT_MS))
             // An explicit null, not a missing key: "we could not measure it" is
             // an answer, and the screen draws a dash for it.
             JSONObject().put(Wire.Keys.DELAY_MS, delay ?: JSONObject.NULL).toString()
@@ -298,9 +290,6 @@ internal class CoreMethodHandler(
     }
 
     private companion object {
-        /** Matches `SwitchNodeUseCase.defaultGroupTag` and `SingBoxTags.proxyGroup`. */
-        const val DEFAULT_GROUP = "proxy"
-
         const val DEFAULT_TIMEOUT_MS = 5_000L
 
         /** `x-device-os`, spelled the way panels list devices. */

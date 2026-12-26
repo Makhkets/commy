@@ -6,20 +6,10 @@ import 'package:commy_domain/commy_domain.dart';
 
 /// Builds the `urlTest` argument and reads its answer.
 ///
-/// The method looks asymmetric on purpose. libbox's `CommandClient.urlTest`
-/// measures a *whole group* and delivers the numbers asynchronously through
-/// `writeGroups`, while the domain port asks for the latency of one outbound
-/// and expects it back from the call. The wait is therefore hidden on the
-/// Kotlin side, and this codec only sees the tidy shape
-/// (`docs/wire-protocol.md`, "urlTest").
+/// Android measures this exact URL through the named member of the
+/// running service. A missing response is encoded as a null delay.
 abstract final class UrlTestCodec {
-  /// How long the native side waits for the group refresh, by default.
-  ///
-  /// Ten seconds, not five. The core measures every server of the group at
-  /// once, ten at a time, and all of them shake hands over the same link: on
-  /// a slow one, five seconds after the start only six to eight of nineteen
-  /// healthy servers had answered, each in under 300 ms of its own. The rest
-  /// were reported as down — and are now drawn grey — while they were fine.
+  /// Deadline for the connection handshake and probe response.
   static const Duration defaultTimeout = Duration(seconds: 10);
 
   /// Group measured when the caller did not name one.

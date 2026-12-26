@@ -179,6 +179,12 @@ UI (Flutter-сторона через каналы)
      .getStartedAt()
 ```
 
+Для проверки одного сервера Commy вызывает Android-метод
+`Mobile.probeLive(commandServer, group, tag, url, timeoutMs)`.
+Групповая команда `urlTest(groupTag)` в списке выше относится к API libbox.
+Она не позволяет передать адрес для отдельного замера селектора.
+См. [ADR-0015](adr/0015-ping-methods.md).
+
 Под каждую подписку поднимается **свой** `CommandClient` со своим
 `options.addCommand(...)`: `Libbox.CommandStatus`, `CommandLog`, `CommandGroup`,
 `CommandConnections`, `CommandClashMode`.

@@ -15,7 +15,7 @@ abstract final class WireKeys {
   /// `urlTest`: the probe URL.
   static const String url = 'url';
 
-  /// `urlTest`: how long the native side waits for the group refresh.
+  /// `urlTest`: deadline for the outbound handshake and HTTP response.
   static const String timeoutMs = 'timeoutMs';
 
   /// `urlTest`, `ping` result: measured round trip, or `null` on timeout.

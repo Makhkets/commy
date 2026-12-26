@@ -10,22 +10,13 @@ import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.LogIterator
 import io.nekohasekai.libbox.OutboundGroupIterator
 import io.nekohasekai.libbox.StatusMessage
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -38,10 +29,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * surface we do not need, and Clash stays a desktop concern (ADR-0005).
  *
  * libbox wants one `CommandClient` per subscription, so there are four — status,
- * logs, groups, connections — each with its own handler. They also carry the
- * two commands that go the other way, `selectOutbound` and `urlTest`, because
- * both are client calls rather than server ones. The connections client is
- * open only while the Connections tab reads it ([OnDemandStream]).
+ * logs, groups and connections. The group client also carries selector
+ * changes. The connections client is open only while the Connections tab
+ * reads it ([OnDemandStream]).
  */
 internal class CoreEventBridge(
     private val scope: CoroutineScope,
@@ -90,21 +80,6 @@ internal class CoreEventBridge(
     /** The most verbose log level passed on, see [CoreSnapshots.logThreshold]. */
     @Volatile
     private var logThreshold = CoreSnapshots.LOG_INFO
-
-    /** When the url test round of each group began, in milliseconds. */
-    private val rounds = mutableMapOf<String, Long>()
-
-    /**
-     * Group refreshes, for `urlTest` to wait on.
-     *
-     * No replay: a url test has to see the update its own request produced, and
-     * a cached one from a second ago would answer instantly with a stale number.
-     */
-    private val groupUpdates = MutableSharedFlow<List<GroupSnapshot>>(
-        replay = 0,
-        extraBufferCapacity = 4,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST,
-    )
 
     /**
      * Subscribes to the status stream, which is the one to open before the
@@ -184,77 +159,6 @@ internal class CoreEventBridge(
             runCatching { client.selectOutbound(group, tag) }
                 .getOrElse { throw WireException.from(Wire.Errors.CONFIG_INVALID, it) }
         }
-    }
-
-    /**
-     * Measures one outbound, on a libbox API that measures a whole group.
-     *
-     * `CommandClient.urlTest(groupTag)` takes a group and answers nothing. The
-     * core then tests *every* member of the group at once, ten at a time, and
-     * pushes a group refresh each time one of them finishes
-     * (`daemon/started_service.go`, v1.13.16). The domain port asks for the
-     * delay of a single outbound as a return value, so the asynchrony is hidden
-     * here.
-     *
-     * It used to take the first refresh after the request and read the tag out
-     * of it. The first refresh is whichever server answered first, and the one
-     * asked about was usually still in flight — zero, or the number from last
-     * time. On the emulator that was "Check" reporting a working tunnel as
-     * unreachable, every time, with nine servers answering in the core log.
-     * Now a refresh only counts once it carries a delay for [tag] measured at
-     * or after this round began.
-     *
-     * One round per group at a time. "Measure all" asks for every server in
-     * turn, and each ask used to start its own round: nine servers, nine
-     * rounds, eighty-one probes. An ask that finds a round of the same group
-     * already running waits on that one instead.
-     *
-     * Null means "the probe did not come back", and null is a legitimate answer
-     * — a timeout, a missing tag and a failed test (the core deletes the old
-     * number rather than keep it) all mean the same thing to the screen, which
-     * draws a dash. Throwing instead would make an unreachable node
-     * indistinguishable from a broken app.
-     */
-    suspend fun urlTest(group: String, tag: String, timeoutMs: Long): Long? {
-        val client = groupClient ?: throw notRunning()
-        val now = System.currentTimeMillis()
-        val (round, starts) = synchronized(rounds) {
-            val running = rounds[group]?.takeIf { now - it < timeoutMs }
-            if (running != null) {
-                running to false
-            } else {
-                rounds[group] = now
-                now to true
-            }
-        }
-        // The core stamps a result with Unix seconds, nothing finer.
-        val since = round / MILLIS_PER_SECOND
-        // UNDISPATCHED so the collector is registered before the request goes
-        // out. Started lazily, a fast core could answer into an empty room.
-        val update = scope.async(start = CoroutineStart.UNDISPATCHED) {
-            groupUpdates.first { CoreSnapshots.freshDelay(it, group, tag, since) != null }
-        }
-        // A round that was already running may have measured this one before
-        // we subscribed.
-        CoreSnapshots.freshDelay(lastGroups, group, tag, since)?.let {
-            update.cancel()
-            return it
-        }
-        if (starts) {
-            try {
-                withContext(Dispatchers.IO) { client.urlTest(group) }
-            } catch (error: Exception) {
-                update.cancel()
-                synchronized(rounds) { rounds.remove(group, round) }
-                throw WireException.from(Wire.Errors.CONFIG_INVALID, error)
-            }
-        }
-        val groups = update.awaitWithin(timeoutMs)
-        if (groups == null) {
-            update.cancel()
-            return null
-        }
-        return CoreSnapshots.freshDelay(groups, group, tag, since)
     }
 
     // ── plumbing ──────────────────────────────────────────────────────────
@@ -465,7 +369,6 @@ internal class CoreEventBridge(
                         // together, so the synthetic property is `URLTestDelay`
                         // and the obvious spelling does not resolve.
                         urlTestDelay = item.getURLTestDelay(),
-                        urlTestTime = item.getURLTestTime(),
                     )
                 }
                 groups += GroupSnapshot(
@@ -477,7 +380,6 @@ internal class CoreEventBridge(
                 )
             }
             lastGroups = groups
-            groupUpdates.tryEmit(groups)
         }
 
         override fun disconnected(message: String?) {
@@ -553,33 +455,9 @@ internal class CoreEventBridge(
         const val STATUS_INTERVAL_NANOS = 1_000_000_000L
 
         const val CONNECTIONS_INTERVAL_MS = 1_000L
-        const val MILLIS_PER_SECOND = 1_000L
         const val CONNECT_ATTEMPTS = 20
         const val CONNECT_RETRY_MS = 100L
         const val RESUBSCRIBE_FIRST_MS = 500L
         const val DEFAULT_NETWORK = "tcp"
     }
 }
-
-/**
- * Waits up to [timeoutMs] for a value started on another scope; null when it
- * does not come.
- *
- * `withTimeoutOrNull` turns only its own timeout into null. The waiter of
- * `urlTest` lives on the service's scope, and `onDestroy` cancels that scope —
- * a Disconnect during "Check" does it. Awaiting a Deferred that was cancelled
- * throws its cancellation into a caller that is still very much alive, the
- * method handler took it for the engine going away and rethrew it, and the
- * call ended without an answer: Dart's "Check" waited forever. To the caller a
- * waiter that died is a probe that did not come back. The caller's own
- * cancellation still goes through.
- */
-internal suspend fun <T> Deferred<T>.awaitWithin(timeoutMs: Long): T? =
-    try {
-        withTimeoutOrNull(timeoutMs) { await() }
-    } catch (error: CancellationException) {
-        if (!currentCoroutineContext().isActive) {
-            throw error
-        }
-        null
-    }

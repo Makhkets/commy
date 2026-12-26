@@ -27,8 +27,8 @@ readonly BUILD_DIR="${CORE_DIR}/build"
 # Pinned deliberately. Bumping it is its own PR with its own matrix run (rule R8).
 readonly SINGBOX_VERSION="v1.13.21"
 readonly LIBBOX_PKG="github.com/sagernet/sing-box/experimental/libbox"
-# Ours, bound into the same library: what Commy adds to the libbox API (today,
-# measuring servers with no tunnel up). A package of its own rather than an
+# Commy adds standalone measurements and, on Android, one probe through
+# the running command server. A package of its own rather than an
 # edit to libbox: the edits to upstream are kept to what cannot live anywhere
 # else, and each is one more thing a sing-box bump has to re-base. With
 # -javapkg it is io.nekohasekai.mobile.Mobile.

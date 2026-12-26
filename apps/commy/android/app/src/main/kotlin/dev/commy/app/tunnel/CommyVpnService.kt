@@ -22,6 +22,7 @@ import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.OverrideOptions
 import io.nekohasekai.libbox.SystemProxyStatus
 import io.nekohasekai.libbox.TunOptions
+import io.nekohasekai.mobile.Mobile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -76,6 +77,7 @@ class CommyVpnService : VpnService(), CommandServerHandler {
 
     private val doze by lazy { DozeMonitor(this, scope) }
 
+    @Volatile
     private var commandServer: CommandServer? = null
     private var bridge: CoreEventBridge? = null
 
@@ -315,8 +317,16 @@ class CommyVpnService : VpnService(), CommandServerHandler {
         requireBridge().select(group, tag)
     }
 
-    internal suspend fun urlTest(group: String, tag: String, timeoutMs: Long): Long? =
-        requireBridge().urlTest(group, tag, timeoutMs)
+    internal suspend fun urlTest(probe: LiveProbe): Long? = withContext(Dispatchers.IO) {
+        // Keep the handle alive for the call, without holding the lifecycle
+        // mutex while waiting for the network. Disconnect must stay immediate.
+        val server = commandServer
+            ?: throw WireException(Wire.Errors.NOT_RUNNING, "the core is not running")
+        val delay = probe.measure { group, tag, url, timeout ->
+            Mobile.probeLive(server, group, tag, url, timeout)
+        }
+        delay.takeIf { commandServer === server }
+    }
 
     internal fun proxies(): String = bridge?.proxies() ?: CoreSnapshots.NO_GROUPS
 

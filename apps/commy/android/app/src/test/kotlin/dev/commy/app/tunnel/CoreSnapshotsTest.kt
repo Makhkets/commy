@@ -56,7 +56,7 @@ class CoreSnapshotsTest {
                 type = "selector",
                 selected = "Finland",
                 selectable = true,
-                items = listOf(GroupItemSnapshot("Finland", "vless", 124, urlTestTime = 99)),
+                items = listOf(GroupItemSnapshot("Finland", "vless", 124)),
             ),
         )
 
@@ -172,52 +172,5 @@ class CoreSnapshotsTest {
         assertEquals(6, CoreSnapshots.logThreshold("""{"log":{}}"""))
         assertEquals(6, CoreSnapshots.logThreshold("""{"outbounds":[]}"""))
         assertEquals(6, CoreSnapshots.logThreshold("not json"))
-    }
-
-    // ── url tests ─────────────────────────────────────────────────────────
-
-    private val groups = listOf(
-        GroupSnapshot(
-            tag = "select",
-            type = "selector",
-            selected = "Finland",
-            selectable = true,
-            items = listOf(
-                GroupItemSnapshot("Finland", "vless", 124, urlTestTime = 1_000),
-                GroupItemSnapshot("Latvia", "vless", 0, urlTestTime = 1_000),
-            ),
-        ),
-        GroupSnapshot(
-            tag = "auto",
-            type = "urltest",
-            selected = "Lithuania",
-            selectable = false,
-            items = listOf(GroupItemSnapshot("Lithuania", "trojan", 83, urlTestTime = 1_005)),
-        ),
-    )
-
-    @Test
-    fun `a delay measured in this round is the answer`() {
-        assertEquals(124L, CoreSnapshots.freshDelay(groups, "select", "Finland", since = 1_000))
-    }
-
-    @Test
-    fun `a delay from before the round is the previous answer, not this one`() {
-        assertNull(CoreSnapshots.freshDelay(groups, "select", "Finland", since = 1_001))
-    }
-
-    @Test
-    fun `a zero delay is never measured, not instant`() {
-        assertNull(CoreSnapshots.freshDelay(groups, "select", "Latvia", since = 0))
-    }
-
-    @Test
-    fun `an outbound missing from the named group is found in any other`() {
-        assertEquals(83L, CoreSnapshots.freshDelay(groups, "select", "Lithuania", since = 1_000))
-    }
-
-    @Test
-    fun `an outbound nobody knows has no delay`() {
-        assertNull(CoreSnapshots.freshDelay(groups, "select", "Estonia", since = 0))
     }
 }
