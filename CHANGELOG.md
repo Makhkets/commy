@@ -25,6 +25,9 @@ matching the tag out of this file and uses it as the release notes.
 - The Android notification shows session duration. Its public lock-screen
   version hides throughput and controls. The home screen reports when Android
   holds the blocking interface.
+- When an Xray JSON file contains load balancers, import and manual refresh
+  explain that only the individual servers are used. Commy skips the balancers
+  and their health checks.
 
 ### Fixed
 
@@ -33,6 +36,9 @@ matching the tag out of this file and uses it as the release notes.
   the change does not affect its configuration.
 - Distinct XHTTP routes sharing an endpoint no longer replace one another.
   Existing selections and favorites survive the identifier migration.
+- XHTTP packet uploads now bound the gap between acknowledged requests.
+  Closing a session cancels stalled posts after its drain period. Resetting
+  the transport prevents old requests from moving to the new network.
 - Concurrent settings edits, subscription refreshes and provider address
   changes preserve independent changes. A delayed response cannot recreate
   a deleted subscription or apply an address the user did not review.
@@ -40,6 +46,9 @@ matching the tag out of this file and uses it as the release notes.
   cancel a start while the app is still reading the server list or rules.
   The first automatic check now runs once through the submitted server even
   when Android connects before the app has saved that selection.
+- Failover counts misses per connected session, server and probe URL.
+  If a batch of six alternatives cannot respond, the next pair of misses
+  tries later servers. Late responses cannot select a deleted candidate.
 - Closed connections leave the live list. A delayed close request checks both
   the connection ID and start time.
 - Android can report an interrupted session even after the system discarded
@@ -48,6 +57,8 @@ matching the tag out of this file and uses it as the release notes.
 - Long server lists build visible rows on demand. Improved large-text layouts,
   landscape search and screen reader access to icon buttons, settings rows
   and labelled fields with separate controls.
+- Large imports parse off the UI isolate. Combining multiple Xray documents
+  or pasted links no longer recopies every previous result at each step.
 - Redaction covers log tags and exported snapshots as well as messages.
 
 ### Build and testing
@@ -58,7 +69,8 @@ matching the tag out of this file and uses it as the release notes.
   and Russian. Added an isolated emulator scenario with local HTTP probes.
 - Pinned the Gradle distribution checksum and removed dependency metadata from
   Android bundles and APKs. Rebuild the Android core before running this tree
-  with an older local AAR.
+  with an older local AAR. Android core builds omit absolute checkout paths
+  and Git working-copy metadata.
 
 ## [0.1.0-alpha.17]
 
