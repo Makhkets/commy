@@ -34,6 +34,9 @@ matching the tag out of this file and uses it as the release notes.
 
 ### Fixed
 
+- Restoring a backup waits for a confirmed stop and leaves the library intact
+  if the tunnel cannot stop. Android no longer reports success on a timeout.
+  A shortcut cannot start the old tunnel during replacement.
 - Diagnostics now shows the configuration actually submitted at start or reload.
   Changing settings during a request no longer rewrites the accepted or refused
   snapshot. Only redacted copies enter diagnostic state, with probe URL paths,

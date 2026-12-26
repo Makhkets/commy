@@ -88,43 +88,31 @@ class BackupController extends Notifier<bool> {
       Result<({List<String> missingRuleSets, bool perAppDropped}),
           CommyFailure>> restore(BackupSnapshot snapshot) {
     return _busy(() async {
-      await _tunnelDown();
-      final result = await ref.read(restoreBackupUseCaseProvider)(snapshot);
-      // Read once and kept, so read again — after a failure too: the library
-      // is the first thing replaced, and the selection went with it.
-      ref.invalidate(selectedNodeIdProvider);
-      if (result.isOk) {
-        final settings = snapshot.settings;
-        if (settings != null) {
-          // The receiver's switch lives in the package manager, which a
-          // restore does not reach any other way.
-          await ref
-              .read(systemSettingsProvider)
-              .setStartOnBoot(enabled: settings.startOnBoot);
+      final tunnel = ref.read(tunnelControllerProvider.notifier);
+      final applied = await tunnel.replaceWhileStopped(() async {
+        final result = await ref.read(restoreBackupUseCaseProvider)(snapshot);
+        // Read once and kept, so read again — after a failure too: the library
+        // is the first thing replaced, and the selection went with it.
+        // An immediate reconnect must wait for the new list, even if the
+        // change event from the previous stream has not yet been delivered.
+        ref
+          ..invalidate(nodesProvider)
+          ..invalidate(selectedNodeIdProvider);
+        if (result.isOk) {
+          final settings = snapshot.settings;
+          if (settings != null) {
+            // The receiver's switch lives in the package manager, which a
+            // restore does not reach any other way.
+            await ref
+                .read(systemSettingsProvider)
+                .setStartOnBoot(enabled: settings.startOnBoot);
+          }
         }
-      }
-      return result;
+        return result;
+      });
+      return applied ?? const Err(BackupFailure(BackupProblem.tunnelActive));
     });
   }
-
-  /// Takes the tunnel down and waits until it is. A connect already under
-  /// way is let finish first — `disconnect` declines while one runs — and is
-  /// then taken down with the rest.
-  Future<void> _tunnelDown() async {
-    final tunnel = ref.read(tunnelControllerProvider.notifier);
-    for (var waited = Duration.zero;
-        ref.read(tunnelControllerProvider).isBusy && waited < _connectWait;
-        waited += _poll) {
-      await Future<void>.delayed(_poll);
-    }
-    final status = ref.read(coreStatusProvider).value;
-    if (status != null && status is! TunnelIdle) {
-      await tunnel.disconnect();
-    }
-  }
-
-  static const Duration _poll = Duration(milliseconds: 100);
-  static const Duration _connectWait = Duration(seconds: 30);
 
   /// `commy-2026-09-29.commybackup`: the date, so two backups do not share a
   /// name, and nothing about the user, so the name gives nothing away.

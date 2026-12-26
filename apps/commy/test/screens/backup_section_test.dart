@@ -280,6 +280,33 @@ void main() {
       expect(harness.nodeRepository.nodes, const <ProxyNode>[oldServer]);
     });
 
+    testWidgets('a failed stop reports that the original data is intact',
+        (tester) async {
+      await pump(tester);
+      await harness.core.start(const CoreConfig(<String, Object?>{}));
+      await tester.pump(const Duration(milliseconds: 100));
+      harness.core.failOn(FakeCoreStep.stop, const HelperUnavailableFailure());
+      harness.backupFiles.toPick = backupFile();
+      await tester.tap(find.text(t.settings.backup.restore));
+      await tester.pumpAndSettle();
+      await tester.enterText(field(0), password);
+      await tester.tap(find.text(t.settings.backup.password.open));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(t.settings.backup.restoreConfirm.confirm));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining(t.error.backup.tunnelActive), findsOneWidget);
+      expect(harness.nodeRepository.nodes, const <ProxyNode>[oldServer]);
+      expect(harness.subscriptionRepository.items, <Subscription>[
+        oldSubscription,
+      ]);
+      expect(system.startOnBootCalls, isEmpty);
+      expect(harness.core.isRunning, isTrue);
+      harness.core.clearFailures();
+      await harness.core.stop();
+      await tester.pump(const Duration(milliseconds: 100));
+    });
+
     testWidgets('previews LAN access and honours a cancelled restore',
         (tester) async {
       await pump(tester);

@@ -310,6 +310,9 @@ final class StorageFailure extends CommyFailure {
 /// on purpose — authenticated encryption cannot tell them apart, and guessing
 /// would send the user to retype a password that was right.
 enum BackupProblem {
+  /// No idle confirmation from the tunnel. The library was left untouched.
+  tunnelActive,
+
   /// The file is not a Commy backup at all.
   notABackup,
 
@@ -335,9 +338,11 @@ final class BackupFailure extends CommyFailure {
   @override
   String get code => 'backup';
 
-  /// Only a password can be tried again; a file does not change by retrying.
+  /// A corrected password or a completed disconnect can unblock a retry.
   @override
-  bool get retryable => problem == BackupProblem.wrongPassword;
+  bool get retryable =>
+      problem == BackupProblem.wrongPassword ||
+      problem == BackupProblem.tunnelActive;
 
   @override
   bool operator ==(Object other) =>

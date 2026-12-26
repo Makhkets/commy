@@ -159,12 +159,13 @@ class FailureText {
       // type the password again, or pick another file.
       BackupFailure(:final problem) => FailureText(
           message: switch (problem) {
+            BackupProblem.tunnelActive => errors.backup.tunnelActive,
             BackupProblem.notABackup => errors.backup.notABackup,
             BackupProblem.newerVersion => errors.backup.newerVersion,
             BackupProblem.wrongPassword => errors.backup.wrongPassword,
             BackupProblem.unreadable => errors.backup.unreadable,
           },
-          actionLabel: problem == BackupProblem.wrongPassword
+          actionLabel: failure.retryable
               ? errors.backup.retry
               : errors.backup.pickAnother,
           action: FailureAction.retry,

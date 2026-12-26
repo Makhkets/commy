@@ -15,6 +15,17 @@ void main() {
       expect(const CoreCrashedFailure('boom').retryable, isTrue);
     });
 
+    test('a backup can be retried after a stop or a corrected password', () {
+      for (final problem in BackupProblem.values) {
+        expect(
+          BackupFailure(problem).retryable,
+          problem == BackupProblem.wrongPassword ||
+              problem == BackupProblem.tunnelActive,
+          reason: problem.name,
+        );
+      }
+    });
+
     test('bad input and bad state are not worth retrying', () {
       expect(const SubscriptionMalformedFailure('junk').retryable, isFalse);
       expect(const UnsupportedProtocolFailure('ftp').retryable, isFalse);

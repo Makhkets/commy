@@ -786,6 +786,7 @@ class TunnelController extends Notifier<TunnelActionState> {
 
   /// A stop is between its tap and the core's answer.
   bool _stopping = false;
+  bool _replacingLibrary = false;
 
   /// An edit landed while a reload was in flight, which read the stores
   /// before it: one more reload is owed once that one is done.
@@ -864,7 +865,7 @@ class TunnelController extends Notifier<TunnelActionState> {
   /// send the user to the import sheet instead of showing an error about a
   /// choice they never made.
   Future<bool> connect({String? nodeId}) async {
-    if (state.isBusy) {
+    if (_replacingLibrary || state.isBusy) {
       return true;
     }
     final attempt = _StartAttempt();
@@ -940,6 +941,77 @@ class TunnelController extends Notifier<TunnelActionState> {
       if (identical(_start, attempt)) {
         _start = null;
       }
+    }
+  }
+
+  /// Replaces the library only after the core confirms it is idle. No
+  /// shortcut, selection or live reload may start using a partial library.
+  /// A null result means the replacement never began.
+  Future<T?> replaceWhileStopped<T extends Object>(
+    Future<T> Function() replace, {
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
+    if (_replacingLibrary) return null;
+    _replacingLibrary = true;
+    // The settings flow also works before the home screen has subscribed
+    // to the initial status event.
+    final activeStatus = ref.listen(coreStatusProvider, (_, __) {});
+    try {
+      // Let an existing start or reload settle before issuing a stop.
+      const poll = Duration(milliseconds: 100);
+      for (var waited = Duration.zero;
+          state.isBusy && waited < timeout;
+          waited += poll) {
+        await Future<void>.delayed(poll);
+      }
+      if (state.isBusy) return null;
+      final TunnelStatus status;
+      try {
+        status = await ref.read(coreStatusProvider.future).timeout(timeout);
+      } on Object {
+        return null;
+      }
+      if (status is! TunnelIdle) {
+        if (status is! TunnelStopping) {
+          await disconnect();
+          if (state.failure != null) return null;
+        }
+        // Returning from stop can mean the command was only accepted.
+        // A missing event or a failed stream is never an acknowledgement.
+        if (!await _confirmedIdle(timeout)) return null;
+      }
+      if (ref.read(coreStatusProvider).asData?.value is! TunnelIdle) {
+        return null;
+      }
+      _checkEpoch++;
+      _reloadAgain = false;
+      state = TunnelActionState.initial;
+      return await replace();
+    } finally {
+      activeStatus.close();
+      _replacingLibrary = false;
+    }
+  }
+
+  Future<bool> _confirmedIdle(Duration timeout) async {
+    final answer = Completer<bool>();
+    final subscription = ref.listen<AsyncValue<TunnelStatus>>(
+      coreStatusProvider,
+      (_, next) {
+        if (answer.isCompleted) return;
+        final status = next.asData?.value;
+        if (status is TunnelIdle) {
+          answer.complete(true);
+        } else if (next.hasError || status is TunnelError) {
+          answer.complete(false);
+        }
+      },
+      fireImmediately: true,
+    );
+    try {
+      return await answer.future.timeout(timeout, onTimeout: () => false);
+    } finally {
+      subscription.close();
     }
   }
 
@@ -1050,6 +1122,7 @@ class TunnelController extends Notifier<TunnelActionState> {
   /// asks it, and the document is rebuilt around the new server when it has to
   /// be. The VPN service stays up while Android replaces the interface.
   Future<void> selectNode(ProxyNode node) async {
+    if (_replacingLibrary) return;
     if (!_isUp) {
       if (await _setAutoSelect(enabled: false)) {
         await ref.read(selectedNodeIdProvider.notifier).select(node.id);
@@ -1126,6 +1199,7 @@ class TunnelController extends Notifier<TunnelActionState> {
   /// with whatever the core happens to prefer this minute would quietly lose
   /// the choice they made by hand.
   Future<void> selectAuto() async {
+    if (_replacingLibrary) return;
     if (ref.read(settingsProvider).value?.isLatencyProbeEnabled == false) {
       return;
     }
@@ -1172,7 +1246,7 @@ class TunnelController extends Notifier<TunnelActionState> {
   ///
   /// Returns whether a reload ran and the core took it.
   Future<bool> reload() async {
-    if (!_isUp || _stopping) return false;
+    if (_replacingLibrary || !_isUp || _stopping) return false;
     final attempt = _start;
     if (attempt != null) {
       if (!attempt.cancelled) attempt.reloadAfterStart = true;

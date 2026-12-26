@@ -890,6 +890,7 @@
       "action": "Retry"
     },
     "backup": {
+      "tunnelActive": "Could not confirm disconnection. Your data is unchanged. Disconnect the tunnel and try again.",
       "notABackup": "This is not a Commy backup",
       "newerVersion": "A newer Commy made this backup — update the app",
       "wrongPassword": "The password does not fit — or the file was changed after it was saved",
