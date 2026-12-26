@@ -158,7 +158,8 @@ class SettingsTile extends StatelessWidget {
   /// A short right-aligned value, e.g. `Выбрано 7`.
   final String? value;
 
-  /// A control on the trailing edge, e.g. a switch.
+  /// A trailing [CommySwitch] owns the whole row unless [onTap] opens a
+  /// separate destination, in which case both actions remain independent.
   final Widget? trailing;
 
   /// Makes the row tappable and draws a chevron.
@@ -326,22 +327,17 @@ class SettingsTile extends StatelessWidget {
                 ],
                 if (control != null) ...<Widget>[
                   SizedBox(width: spacing.s3),
-                  // A choice row announces its own state, so the radio or the
-                  // tick inside it is a drawing. Anything else — a switch —
-                  // still speaks.
-                  //
-                  // A drawing is not a stop either. Since the radio and the
-                  // tick box took keyboard focus of their own, every choice
-                  // row cost two Tab or D-pad presses — the row, then the
-                  // control — and the second landed on a node with nothing to
-                  // say, because its semantics are excluded right here. On
-                  // the per-app list that is two presses for each of hundreds
-                  // of apps. The row's own tap runs the same choice, so it is
-                  // the one stop; only a row without a tap leaves the control
-                  // reachable, since it is then the only way to choose.
-                  if (selected == null && checked == null)
+                  // A switch keeps its focus ring and press animation. The
+                  // single-action row supplies its label and toggled state.
+                  if (control is CommySwitch && onTap == null)
+                    ExcludeSemantics(child: control)
+                  else if (control is CommySwitch)
+                    Semantics(container: true, child: control)
+                  else if (selected == null && checked == null)
                     control
                   else
+                    // A radio or check mark duplicates the row's own action.
+                    // Give keyboard users only one stop per choice.
                     ExcludeFocus(
                       excluding: onTap != null,
                       child: ExcludeSemantics(child: control),
@@ -362,6 +358,22 @@ class SettingsTile extends StatelessWidget {
       ),
     );
 
+    if (onTap == null && control is CommySwitch) {
+      final change = control.onChanged;
+      final toggle = change == null ? null : () => change(!control.value);
+      return Semantics(
+        container: true,
+        toggled: control.value,
+        enabled: change != null,
+        onTap: toggle,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onTap: toggle,
+          child: row,
+        ),
+      );
+    }
     if (onTap == null) {
       return row;
     }
@@ -371,16 +383,9 @@ class SettingsTile extends StatelessWidget {
       // Otherwise the first action can inherit the bounds of the section
       // and an accessibility tap lands in a neighbouring row.
       container: true,
-      // `InkWell` gives the node a tap action but not the button flag, so a
-      // screen reader read "Маршрутизация" as a line of prose and never said
-      // it could be opened. Nine of the ten rows on the settings screen were
-      // like that.
-      //
-      // Only the navigating variant claims it. A row that ends in a switch is
-      // announced by the switch, which carries the state as well as the name,
-      // and calling the row a button on top of that offers two different
-      // things for one row.
-      button: trailing == null && !isChoice,
+      // InkWell supplies the action. Name its role as a button when the row
+      // opens a screen, including beside an independent switch.
+      button: !isChoice && (control == null || control is CommySwitch),
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(onTap: onTap, child: row),

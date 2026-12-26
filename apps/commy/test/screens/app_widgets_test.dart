@@ -619,6 +619,133 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('a switch row toggles once from its text, track or keyboard',
+        (tester) async {
+      final values = <bool>[];
+      await pumpScreen(
+        tester,
+        SettingsTile(
+          title: _tileTitle,
+          subtitle: _secondTileTitle,
+          trailing: CommySwitch(
+            value: false,
+            semanticLabel: _tileTitle,
+            onChanged: values.add,
+          ),
+        ),
+      );
+      for (final target in [
+        find.text(_tileTitle),
+        find.text(_secondTileTitle),
+        find.byType(CommySwitch),
+      ]) {
+        final before = values.length;
+        await tester.tap(target);
+        await settle(tester);
+        expect(values, List.filled(before + 1, true));
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await settle(tester);
+      expect(values, List.filled(4, true));
+    });
+
+    testWidgets('each switch is one named action bounded by its own row',
+        (tester) async {
+      final values = <bool>[];
+      await pumpScreen(
+        tester,
+        SettingsSection(
+          children: [
+            SettingsTile(
+              title: _tileTitle,
+              subtitle: _secondTileTitle,
+              trailing: CommySwitch(
+                value: true,
+                semanticLabel: _tileTitle,
+                onChanged: values.add,
+              ),
+            ),
+            const SettingsTile(
+              title: _thirdTileTitle,
+              trailing: CommySwitch(
+                value: false,
+                semanticLabel: _thirdTileTitle,
+                onChanged: null,
+              ),
+            ),
+          ],
+        ),
+      );
+      final enabled = tester.getSemantics(find.text(_tileTitle));
+      const label = '$_tileTitle\n$_secondTileTitle';
+      expect(
+        enabled,
+        isSemantics(
+          label: label,
+          isButton: false,
+          hasToggledState: true,
+          isToggled: true,
+          isEnabled: true,
+          hasTapAction: true,
+        ),
+      );
+      expect(
+        enabled.rect.size,
+        tester.getSize(find.byType(SettingsTile).first),
+      );
+      tester.semantics.tap(find.semantics.byLabel(label));
+      await settle(tester);
+      expect(values, [false]);
+      expect(
+        tester.getSemantics(find.text(_thirdTileTitle)),
+        isSemantics(
+          label: _thirdTileTitle,
+          isEnabled: false,
+          hasEnabledState: true,
+          hasToggledState: true,
+          isToggled: false,
+          hasTapAction: false,
+        ),
+      );
+      await tester.tap(find.text(_thirdTileTitle));
+      await settle(tester);
+      expect(values, [false]);
+    });
+
+    testWidgets('a separate navigation action stays distinct from a switch',
+        (tester) async {
+      var opened = 0;
+      final values = <bool>[];
+      await pumpScreen(
+        tester,
+        SettingsTile(
+          title: _tileTitle,
+          trailing: CommySwitch(
+            value: true,
+            semanticLabel: _secondTileTitle,
+            onChanged: values.add,
+          ),
+          onTap: () => opened++,
+        ),
+      );
+      expect(
+        tester.getSemantics(find.text(_tileTitle)),
+        isSemantics(label: _tileTitle, isButton: true, hasToggledState: false),
+      );
+      expect(
+        tester.getSemantics(find.byType(CommySwitch)),
+        isSemantics(label: _secondTileTitle, isToggled: true, isButton: false),
+      );
+      await tester.tap(find.text(_tileTitle));
+      expect(opened, 1);
+      expect(values, isEmpty);
+      await tester.tap(find.byType(CommySwitch));
+      await settle(tester);
+      expect(opened, 1);
+      expect(values, [false]);
+    });
+
     testWidgets('a row that ends in a control keeps the chevron off',
         (tester) async {
       await pumpScreen(
