@@ -1,5 +1,6 @@
 {
   "app": {
+    "tagline": "A proxy client\nfor your own servers",
     "name": "Commy",
     "wordmark": "Commy"
   },
@@ -474,7 +475,7 @@
       "mirrors": "Subscription mirrors",
       "mirrorsHint": "If the main address is unavailable, the mirror receives the same subscription request.",
       "title": "Silence on the wire",
-      "body": "Not one outgoing request you did not ask for. Below is the complete list of exceptions, and it is closed.",
+      "body": "These features can contact hosts outside your server list. See which addresses they use and when.",
       "ipCheck": "Check my IP",
       "ipCheckHint": "only when you tap",
       "ruleSets": "geoip and geosite rule sets",

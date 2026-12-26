@@ -19,6 +19,7 @@ class CommyIconButton extends StatelessWidget {
     required this.semanticLabel,
     this.tooltip,
     this.isSelected = false,
+    this.solidSelection = false,
     this.color,
     this.size,
     super.key,
@@ -40,7 +41,10 @@ class CommyIconButton extends StatelessWidget {
   /// Whether the button is in a latched, selected state.
   final bool isSelected;
 
-  /// Icon colour. Defaults to `ink`.
+  /// Uses the same high-contrast selected state as a filter chip.
+  final bool solidSelection;
+
+  /// Icon colour outside a solid selection. Defaults to `ink`.
   final Color? color;
 
   /// Icon size. Defaults to [CommySizes.iconControl].
@@ -51,9 +55,13 @@ class CommyIconButton extends StatelessWidget {
     final colors = context.colors;
     final shape = context.radii.pillAll;
     final enabled = onPressed != null;
+    final solid = enabled && isSelected && solidSelection;
+    final background = solid ? colors.accentSolid : colors.fill;
     final Color foreground;
     if (!enabled) {
       foreground = colors.textDisabled;
+    } else if (solid) {
+      foreground = colors.accentOnSolid;
     } else {
       foreground = color ?? colors.textPrimary;
     }
@@ -70,7 +78,7 @@ class CommyIconButton extends StatelessWidget {
       child: CommyPressable(
         enabled: enabled,
         child: Material(
-          color: isSelected ? colors.fill : CommyColors.transparent,
+          color: isSelected ? background : CommyColors.transparent,
           borderRadius: shape,
           clipBehavior: Clip.antiAlias,
           child: InkWell(

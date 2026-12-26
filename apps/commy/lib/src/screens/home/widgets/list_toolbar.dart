@@ -81,6 +81,7 @@ class _ListToolbarState extends ConsumerState<ListToolbar> {
           semanticLabel: favoriteAction,
           tooltip: favoriteAction,
           isSelected: widget.favoritesOnly,
+          solidSelection: true,
           onPressed: widget.onToggleFavorites,
         ),
         SizedBox(width: spacing.s2),

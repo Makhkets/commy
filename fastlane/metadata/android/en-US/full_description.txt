@@ -1,20 +1,29 @@
-<p><b>Commy</b> connects you to <b>your own</b> servers, or to the subscription your provider gave you (Remnawave, Marzban, 3x-ui and other panels). It is a client, not a VPN service: no servers of ours, no bundled configs, no accounts.</p>
+<p><b>Commy</b> is an open-source Android proxy client powered by sing-box. Connect to your own server or use a subscription from your provider. You need a server link, QR code, configuration file or subscription URL to get started. Commy has no built-in servers and requires no Commy account.</p>
 
-<p><b>Protocols:</b> VLESS (Reality, XTLS Vision, XHTTP), VMess, Trojan, Shadowsocks, Hysteria2, TUIC, WireGuard, ShadowTLS, SOCKS, HTTP — on the sing-box core.</p>
-
-<p><b>Features</b></p>
+<p><b>Find a server quickly</b></p>
 <ul>
-<li>Subscriptions with quota, expiry and announcements; auto refresh; HWID for panels that limit devices</li>
-<li>Opens “Add to…” links of Happ, INCY, v2RayTun, Hiddify, Shadowrocket, v2rayNG, Clash and more</li>
-<li>QR codes, several in a row; files; clipboard</li>
-<li>Auto server, one-tap ping, failover when a server stops answering</li>
-<li>Connection diagnosis that names what broke: DNS, port, TLS or the protocol</li>
-<li>Routing: global, rules or direct; geoip/geosite; per-app; ad blocking through DNS; routing profiles you can share as a link</li>
-<li>Subscription address recovery: when your provider’s domain is blocked, Commy moves to the new one the provider signed — after you confirm</li>
-<li>Two DNS resolvers to avoid leaks; kill switch through Always-on VPN</li>
-<li>Encrypted backup under a password; Quick Settings tile and home-screen widget</li>
+<li>Scan one or more QR codes, paste links or open a file. Import subscriptions from Remnawave, Marzban, 3x-ui and other panels.</li>
+<li>Search by name, location or protocol. Mark your favorites, sort by latency or let Auto choose a server.</li>
+<li>Check quota, expiry and announcements. Set a refresh interval for each subscription.</li>
+<li>Review a provider-signed change of subscription address before accepting it.</li>
 </ul>
 
-<p><b>Quiet on the network.</b> No analytics, no crash reports, no update checks. Every exception is listed on one settings screen.</p>
+<p><b>Choose what goes through the proxy</b></p>
+<ul>
+<li>Route all traffic, connect directly or set rules for apps, domains and IP ranges. Save and share routing profiles.</li>
+<li>Configure DNS, use geoip and geosite rule sets, or enable ad blocking.</li>
+<li>Connect from a Quick Settings tile or home screen widget. See the session timer and transfer speed in the notification.</li>
+</ul>
 
-<p>GPL-3.0. Source and documentation: https://github.com/Makhkets/Commy · https://commy.makhkets.ru</p>
+<p><b>Check your connection</b></p>
+<ul>
+<li>Test a server and see where a connection failed. Choose the address used for proxy checks.</li>
+<li>Inspect live connections, see the rule that handled a request and review daily traffic for the last week.</li>
+<li>Search logs and the redacted configuration. Save filtered logs as a text file, or create a separate password-protected backup of your setup.</li>
+</ul>
+
+<p>Commy supports VLESS with REALITY, XTLS Vision and XHTTP, VMess, Trojan, Shadowsocks, Hysteria2, TUIC, WireGuard, ShadowTLS, SOCKS and HTTP.</p>
+
+<p>Commy has no analytics, crash reporting or automatic update checks. Network settings show which additional addresses optional features use.</p>
+
+<p>Source code and documentation are available at https://github.com/Makhkets/commy and https://commy.makhkets.ru.</p>
