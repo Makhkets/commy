@@ -362,8 +362,9 @@ func main() {
 	// `package v2ray`, and without it `go vet ./...` would find them and try
 	// to build them as ours.
 	out := flag.String("out", filepath.Join("build", "_overlay"), "directory to write the patched modules into")
+	relativeTo := flag.String("relative-to", "", "module root to resolve relative replacements from (default: absolute paths)")
 	flag.Parse()
-	modfile, err := generate(*out)
+	modfile, err := generate(*out, *relativeTo)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "overlaygen:", err)
 		os.Exit(1)
@@ -382,7 +383,7 @@ func main() {
 // overlay held the core to Go 1.24 — a release line that no longer gets
 // security fixes, for the code that carries every byte of the user's traffic.
 // See docs/adr/0018-core-module-copies.md.
-func generate(out string) (string, error) {
+func generate(out, relativeTo string) (string, error) {
 	outAbs, err := filepath.Abs(out)
 	if err != nil {
 		return "", err
@@ -427,16 +428,17 @@ func generate(out string) (string, error) {
 			return "", err
 		}
 	}
-	return writeModfile(outAbs, mainModfile, copies, order)
+	return writeModfile(outAbs, mainModfile, relativeTo, copies, order)
 }
 
 // writeModfile writes core's go.mod with a replace for each patched module,
 // and core's go.sum beside it. It returns the absolute path of the go.mod.
 //
-// The replacements are absolute paths: a go.mod given with -modfile resolves
-// relative ones against the module root, not against its own directory, and
-// gomobile copies them into a go.mod of its own in a temporary directory.
-func writeModfile(outAbs, mainModfile string, copies map[module]string, order []module) (string, error) {
+// By default paths are absolute. Go resolves a -modfile replacement from
+// the module root, which may be anywhere. On Android we know that root:
+// gomobile builds from a fixed copy of core/. Relative replacements keep
+// the machine's checkout path out of Go build information even with -trimpath.
+func writeModfile(outAbs, mainModfile, relativeTo string, copies map[module]string, order []module) (string, error) {
 	content, err := os.ReadFile(mainModfile)
 	if err != nil {
 		return "", err
@@ -444,8 +446,26 @@ func writeModfile(outAbs, mainModfile string, copies map[module]string, order []
 	var text strings.Builder
 	text.Write(content)
 	text.WriteString("\n// Written by core/cmd/overlaygen: the patched copies of upstream modules.\n")
+	if relativeTo != "" {
+		relativeTo, err = filepath.Abs(relativeTo)
+		if err != nil {
+			return "", err
+		}
+	}
 	for _, m := range order {
-		fmt.Fprintf(&text, "replace %s %s => %s\n", m.path, m.version, filepath.ToSlash(copies[m]))
+		dest := filepath.ToSlash(copies[m])
+		if relativeTo != "" {
+			rel, err := filepath.Rel(relativeTo, copies[m])
+			if err != nil {
+				return "", fmt.Errorf("relative path for %s: %w", m.path, err)
+			}
+			dest = filepath.ToSlash(rel)
+			// A bare directory name denotes a module, not a local replacement.
+			if !strings.HasPrefix(dest, "../") && dest != ".." && dest != "." {
+				dest = "./" + dest
+			}
+		}
+		fmt.Fprintf(&text, "replace %s %s => %s\n", m.path, m.version, dest)
 	}
 	modfile := filepath.Join(outAbs, "go.mod")
 	if err := os.WriteFile(modfile, []byte(text.String()), 0o644); err != nil {

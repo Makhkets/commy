@@ -136,9 +136,20 @@ jobs:
           aar=apps/commy/android/app/libs/libbox.aar
           test -f "$aar" || { echo "::error::no AAR produced"; exit 1; }
           echo "size: $(du -h "$aar" | cut -f1)"
-          # An AAR without a .so is an empty shell that links and then does nothing.
-          unzip -l "$aar" | grep -q 'jni/arm64-v8a/libbox.so' \
-            || { echo "::error::AAR contains no arm64 library"; exit 1; }
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            # The Go linker keeps local replacements even with -trimpath. Check
+            # the shipped libraries, including changes in future gomobile versions.
+            lib="$RUNNER_TEMP/$abi-libbox.so"
+            unzip -p "$aar" "jni/$abi/libbox.so" > "$lib"
+            go version -m "$lib" | awk '
+              $1 == "=>" {
+                if ($2 !~ /^\.\.\/_overlay\/mod\//) invalid = 1
+                count++
+              }
+              $1 == "build" && $2 ~ /^vcs[.=]/ { invalid = 1 }
+              END { exit (invalid || count != 2) }
+            ' || { echo "::error::unexpected Go build metadata in $abi"; exit 1; }
+          done
           unzip -l "$aar" | grep -E 'jni/.*\.so|classes\.jar'
           sha256sum "$aar"
 

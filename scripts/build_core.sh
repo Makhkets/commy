@@ -108,11 +108,10 @@ sync_modules() {
 # core/ keeps naming the published versions; the transport itself is ordinary
 # code in core/xhttp.
 #
-# gomobile is run from a copy of core/ whose own go.mod is that one. It lists
-# the module it runs in, writes a go.mod of its own for the binding and builds
-# in a temporary directory — so the replacements have to be in the module's
-# go.mod: a -modfile flag would travel into that temporary build and point it
-# at the wrong module. This used to be `go build -overlay` over the cached
+# gomobile runs from a copy of core/ with the generated go.mod. The pinned
+# Android backend puts the binding below that module. Other backends can
+# generate a separate module, so -modfile in GOFLAGS would risk applying to
+# the wrong build. This used to be `go build -overlay` over the cached
 # files, which Go 1.25 refuses ("Files beneath GOMODCACHE must not be
 # replaced"), and which held the core to a Go line without security fixes
 # (docs/adr/0018-core-module-copies.md).
@@ -125,7 +124,7 @@ prepare_modules() {
    The patched go.mod names absolute paths, unquoted. Build from a directory without spaces."
   say "patching the upstream modules (XHTTP, REALITY, selector default, gVisor reader)"
   local modfile
-  modfile="$(cd "${CORE_DIR}" && go run ./cmd/overlaygen -out "${BUILD_DIR}/_overlay")" \
+  modfile="$(cd "${CORE_DIR}" && go run ./cmd/overlaygen -out "${BUILD_DIR}/_overlay" "$@")" \
     || die "could not patch the upstream modules; the message above says which
    upstream file changed. A sing-box bump has to re-base core/cmd/overlaygen."
   [[ -f "${modfile}" ]] || die "overlaygen reported ${modfile}, which does not exist."
@@ -219,12 +218,16 @@ build_android() {
   sync_modules
   ensure_gomobile
   mkdir -p "${BUILD_DIR}"
-  prepare_modules
+  # -trimpath alone still records local replace paths in go version -m.
+  # Build from the same relative module layout in every checkout. VCS
+  # stamping also differs between a worktree and a source archive.
+  prepare_modules -relative-to "${CORE_COPY}"
 
   say "gomobile bind ${LIBBOX_PKG} ${MOBILE_PKG} for ${ANDROID_ABIS}"
   say "this compiles the whole core once per ABI and is slow on a weak machine;"
   say "set COMMY_ANDROID_ABIS=android/arm64 to build only what a phone needs."
   ( cd "${CORE_COPY}" && gomobile bind -v \
+      -buildvcs=false \
       -target="${ANDROID_ABIS}" \
       -androidapi "${ANDROID_API}" \
       -javapkg=io.nekohasekai \
