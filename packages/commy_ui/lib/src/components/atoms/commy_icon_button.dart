@@ -105,6 +105,12 @@ class CommyIconButton extends StatelessWidget {
     if (label == null) {
       return button;
     }
-    return Tooltip(message: label, child: button);
+    // The accessible name is already on the button. A second tooltip node
+    // makes Android read the same action twice, first without a tap target.
+    return Tooltip(
+      message: label,
+      excludeFromSemantics: true,
+      child: button,
+    );
   }
 }

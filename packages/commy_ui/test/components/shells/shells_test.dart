@@ -183,6 +183,7 @@ void main() {
               icon: CommyIcons.settings,
               onPressed: () {},
               semanticLabel: 'Настройки',
+              tooltip: 'Настройки',
             ),
           ],
           actions: <Widget>[
@@ -196,6 +197,9 @@ void main() {
       );
       expect(find.text('Commy'), findsOneWidget);
       expect(find.text('COMMY'), findsNothing);
+      final tooltip = tester.widget<Tooltip>(find.byTooltip('Настройки'));
+      expect(tooltip.excludeFromSemantics, isTrue);
+      expect(find.bySemanticsLabel('Настройки'), findsOneWidget);
       expect(
         tester.getCenter(find.text('Commy')).dx,
         moreOrLessEquals(195, epsilon: 1),
