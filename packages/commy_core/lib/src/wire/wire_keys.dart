@@ -40,6 +40,9 @@ abstract final class WireKeys {
 
   // ── /status ───────────────────────────────────────────────────────────
 
+  /// True only when the platform holds a blocking interface without a proxy.
+  static const String blocking = 'blocking';
+
   /// One of the six tunnel states.
   static const String state = 'state';
 

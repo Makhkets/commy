@@ -33,6 +33,38 @@ void main() {
       );
     });
 
+    test('a blocking interface is distinct from a regular stop or error', () {
+      const idle = TunnelStatus.idle(isBlocking: true);
+      const error = TunnelStatus.error(
+        PermissionDeniedFailure(),
+        isBlocking: true,
+      );
+      expect(idle, isNot(const TunnelStatus.idle()));
+      expect(error, isNot(const TunnelStatus.error(PermissionDeniedFailure())));
+      for (final status in [idle, error]) {
+        final map = TunnelStatusCodec.encode(status);
+        expect(map['blocking'], isTrue);
+        expect(TunnelStatusCodec.decode(map), status);
+      }
+      expect(
+        TunnelStatusCodec.encode(const TunnelStatus.idle()),
+        isNot(contains('blocking')),
+      );
+    });
+
+    test('only an explicit boolean and a disconnected state indicate a block',
+        () {
+      for (final raw in [
+        '{"state":"idle","blocking":"true"}',
+        '{"state":"error","blocking":1}',
+        '{"state":"connected","blocking":true}',
+        '{"state":"starting","blocking":true}',
+        '{"state":"stopping","blocking":true}',
+      ]) {
+        expect(TunnelStatusCodec.decode(raw).isBlocking, isFalse);
+      }
+    });
+
     test('turns a dead core into an error state, not into connected', () {
       const raw = '{"state":"error","code":"core_crashed",'
           '"reason":"panic: runtime error"}';

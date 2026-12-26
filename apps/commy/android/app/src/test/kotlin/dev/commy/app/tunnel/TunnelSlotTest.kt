@@ -17,7 +17,38 @@ class TunnelSlotTest {
     private val platform = FakeSlotPlatform()
     private val marks = FakeMarks()
     private var now = 1_000_000L
-    private val slot = TunnelSlot(platform, marks) { now }
+    private val blocks = mutableListOf<Boolean>()
+    private val slot = TunnelSlot(platform, marks, onBlockingChanged = { blocks.add(it) }) { now }
+
+    @Test
+    fun `only changes of the actual block are reported including service destruction`() {
+        slot.tearDown(mayBlock = true, assumeLockdown = false)
+        assertTrue(blocks.isEmpty())
+
+        platform.killSwitch = true
+        // An always-on start has no prior interface to query.
+        slot.tearDown(mayBlock = true, assumeLockdown = true)
+        slot.tearDown(mayBlock = true, assumeLockdown = false)
+        assertEquals(listOf(true), blocks)
+
+        connect()
+        assertEquals(listOf(true, false), blocks)
+        slot.tearDown(mayBlock = true, assumeLockdown = false)
+        slot.destroy()
+        slot.destroy()
+        assertEquals(listOf(true, false, true, false), blocks)
+    }
+
+    @Test
+    fun `the block disappears while idle when the user turns lockdown off`() {
+        slot.tearDown(mayBlock = true, assumeLockdown = true)
+        assertTrue(blocks.isEmpty())
+        platform.killSwitch = true
+        slot.tearDown(mayBlock = true, assumeLockdown = true)
+        platform.killSwitch = false
+        assertEquals(true, slot.releaseBlockIfUnlocked(bringingUp = false))
+        assertEquals(listOf(true, false), blocks)
+    }
 
     /** A start carried through to "connected", as `bringUpLocked` does it. */
     private fun connect(): Iface {

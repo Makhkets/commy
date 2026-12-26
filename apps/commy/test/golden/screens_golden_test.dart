@@ -313,6 +313,18 @@ void main() {
     status: const TunnelStatus.idle(),
   );
 
+  screenGolden(
+    'home_blocked',
+    screen: const HomeScreen(),
+    harness: () => CommyTestHarness(
+      nodes: nodes,
+      subscriptions: <Subscription>[subscription],
+    ),
+    seed: (harness) =>
+        harness.settingsRepository.writeSelectedNodeId('sub-1-1'),
+    status: const TunnelStatus.idle(isBlocking: true),
+  );
+
   // The route broken on the way to the server: the cross on the server's
   // stop, the leg to it in the error fill, the banner with its ways out.
   screenGolden(

@@ -22,9 +22,10 @@
   },
 
   "route": {
+    "blockedHint": "Network blocked until you connect",
+    "stoppingHint": "Ending the session",
     "pickedByAuto": "Auto selected $name",
     "idle": "Not connected",
-    "idleHint": "Traffic goes direct",
     "starting": "Connecting…",
     "startingHint": "Reaching the server",
     "connected": "Connected",

@@ -270,12 +270,12 @@ final logPumpProvider = Provider<void>((ref) {
 /// The status the connect button draws.
 final tunnelStatusProvider = Provider<TunnelStatus>((ref) {
   final action = ref.watch(tunnelControllerProvider);
-  final failure = action.failure;
-  if (failure != null) {
-    return TunnelStatus.error(failure);
-  }
   final reported =
       ref.watch(coreStatusProvider).value ?? const TunnelStatus.idle();
+  final failure = action.failure;
+  if (failure != null) {
+    return TunnelStatus.error(failure, isBlocking: reported.isBlocking);
+  }
   if (action.isBusy && reported is TunnelIdle) {
     return const TunnelStatus.starting();
   }

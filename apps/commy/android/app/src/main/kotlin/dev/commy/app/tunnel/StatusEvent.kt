@@ -20,8 +20,11 @@ internal data class StatusEvent(
     val code: String? = null,
 ) {
 
-    fun toJson(): String = JSONObject().apply {
+    fun toJson(blocking: Boolean = false): String = JSONObject().apply {
         put(Wire.Keys.STATE, state)
+        if (blocking && (state == Wire.States.IDLE || state == Wire.States.ERROR)) {
+            put(Wire.Keys.BLOCKING, true)
+        }
         // JSONObject.put(String, Any?) deletes the key when the value is null,
         // which is exactly what we want: the protocol treats an absent optional
         // field as null, so there is nothing to spell out.

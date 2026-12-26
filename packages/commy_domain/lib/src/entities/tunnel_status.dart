@@ -13,8 +13,8 @@ sealed class TunnelStatus {
   /// Base constructor. Construct one of the six variants instead.
   const TunnelStatus();
 
-  /// Nothing is running.
-  const factory TunnelStatus.idle() = TunnelIdle;
+  /// The proxy is off. Android may still be blocking network access.
+  const factory TunnelStatus.idle({bool isBlocking}) = TunnelIdle;
 
   /// The core was asked to start and has not reported readiness yet.
   const factory TunnelStatus.starting() = TunnelStarting;
@@ -35,23 +35,35 @@ sealed class TunnelStatus {
   const factory TunnelStatus.stopping() = TunnelStopping;
 
   /// The tunnel is down because something went wrong.
-  const factory TunnelStatus.error(CommyFailure failure) = TunnelError;
+  const factory TunnelStatus.error(
+    CommyFailure failure, {
+    bool isBlocking,
+  }) = TunnelError;
+
+  /// Whether a blocking interface is currently holding the VPN slot.
+  ///
+  /// The absence of this signal says nothing about other system protections.
+  bool get isBlocking => false;
 }
 
-/// Nothing is running. The button says "connect".
+/// The proxy is off. The button says "connect".
 final class TunnelIdle extends TunnelStatus {
   /// Creates the state.
-  const TunnelIdle();
+  const TunnelIdle({this.isBlocking = false});
+
+  @override
+  final bool isBlocking;
 
   @override
   bool operator ==(Object other) =>
-      identical(this, other) || other is TunnelIdle;
+      identical(this, other) ||
+      other is TunnelIdle && isBlocking == other.isBlocking;
 
   @override
-  int get hashCode => runtimeType.hashCode;
+  int get hashCode => Object.hash(runtimeType, isBlocking);
 
   @override
-  String toString() => 'TunnelIdle()';
+  String toString() => isBlocking ? 'TunnelIdle(blocking)' : 'TunnelIdle()';
 }
 
 /// The core is coming up. Cancelling is the only available action.
@@ -109,9 +121,7 @@ final class TunnelChecking extends TunnelStatus {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is TunnelChecking &&
-          other.since == since &&
-          other.nodeId == nodeId;
+      other is TunnelChecking && other.since == since && other.nodeId == nodeId;
 
   @override
   int get hashCode => Object.hash(runtimeType, since, nodeId);
@@ -139,7 +149,10 @@ final class TunnelStopping extends TunnelStatus {
 /// The tunnel is down because of [failure].
 final class TunnelError extends TunnelStatus {
   /// Creates the state carrying [failure].
-  const TunnelError(this.failure);
+  const TunnelError(this.failure, {this.isBlocking = false});
+
+  @override
+  final bool isBlocking;
 
   /// Why the tunnel is not running. Always paired with an action in the UI.
   final CommyFailure failure;
@@ -147,11 +160,14 @@ final class TunnelError extends TunnelStatus {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is TunnelError && other.failure == failure;
+      other is TunnelError &&
+          other.failure == failure &&
+          other.isBlocking == isBlocking;
 
   @override
-  int get hashCode => Object.hash(runtimeType, failure);
+  int get hashCode => Object.hash(runtimeType, failure, isBlocking);
 
   @override
-  String toString() => 'TunnelError($failure)';
+  String toString() =>
+      isBlocking ? 'TunnelError($failure, blocking)' : 'TunnelError($failure)';
 }

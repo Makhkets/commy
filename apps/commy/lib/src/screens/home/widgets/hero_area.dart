@@ -103,7 +103,9 @@ class HeroArea extends ConsumerWidget {
             ? RouteBreak.internet
             : null;
 
-    final answer = _answer(connectState, t);
+    final answer = searching && status.isBlocking
+        ? t.route.blockedHint
+        : _answer(connectState, t);
     final tunnelUp = connectState.isTunnelUp;
 
     return Column(
@@ -135,6 +137,29 @@ class HeroArea extends ConsumerWidget {
                     uplinkTotal: traffic?.uplinkTotal ?? 0,
                     downlinkTotal: traffic?.downlinkTotal ?? 0,
                     totalLabel: (value) => t.metrics.total(value: value),
+                  )
+                else if (status.isBlocking)
+                  Semantics(
+                    container: true,
+                    liveRegion: true,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          CommyIcons.lock,
+                          color: colors.statusInfo,
+                          size: CommySizes.iconInline,
+                        ),
+                        SizedBox(width: spacing.s2),
+                        Flexible(
+                          child: Text(
+                            t.route.blockedHint,
+                            textAlign: TextAlign.center,
+                            style: type.body.copyWith(color: colors.statusInfo),
+                          ),
+                        ),
+                      ],
+                    ),
                   )
                 else
                   Semantics(
@@ -251,20 +276,19 @@ class HeroArea extends ConsumerWidget {
         ConnectState.error => t.route.error,
       };
 
-  /// The line under the answer while the tunnel is down: where traffic goes
-  /// now, or what is happening. A failure explains itself in the banner
-  /// under the button, so the line stays quiet then.
+  /// Offer the next action without assuming a route outside the app.
+  /// A failure explains itself in the banner below the button.
   static String _hint(
     ConnectState state,
     Translations t, {
     required bool hasServers,
   }) =>
       switch (state) {
-        ConnectState.idle =>
-          hasServers ? t.route.idleHint : t.connect.noServers,
+        ConnectState.idle ||
+        ConnectState.error =>
+          hasServers ? t.connect.hint : t.connect.noServers,
         ConnectState.starting => t.route.startingHint,
-        ConnectState.error => t.route.idleHint,
-        ConnectState.stopping => t.route.idleHint,
+        ConnectState.stopping => t.route.stoppingHint,
         ConnectState.checking || ConnectState.connected => '',
       };
 }

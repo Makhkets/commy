@@ -141,10 +141,33 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('at rest the line under the answer says where traffic goes',
+    testWidgets('an Android block is visible and still allows connection',
+        (tester) async {
+      await pumpHome(tester, status: const TunnelStatus.idle(isBlocking: true));
+      expect(find.text(t.route.blockedHint), findsOneWidget);
+      expect(find.text(t.connect.hint), findsNothing);
+      final button = tester.widget<ConnectButton>(find.byType(ConnectButton));
+      expect(button.label, t.route.connect);
+      expect(button.onPressed, isNotNull);
+    });
+
+    testWidgets('an error keeps the blocking interface visible',
+        (tester) async {
+      await pumpHome(
+        tester,
+        status: const TunnelStatus.error(
+          PermissionDeniedFailure(),
+          isBlocking: true,
+        ),
+      );
+      expect(find.text(t.route.blockedHint), findsOneWidget);
+      expect(answer(t.route.error), findsOneWidget);
+    });
+
+    testWidgets('at rest the line under the answer suggests connecting',
         (tester) async {
       await pumpHome(tester, status: const TunnelStatus.idle());
-      expect(find.text(t.route.idleHint), findsOneWidget);
+      expect(find.text(t.connect.hint), findsOneWidget);
       expect(
         tester.widget<ConnectButton>(find.byType(ConnectButton)).label,
         t.route.connect,
@@ -1104,13 +1127,16 @@ void main() {
     /// never built, and with the hero, the Auto row and the toolbar above
     /// them the server rows sit exactly there. Order assertions need every
     /// row on screen at once.
-    Future<void> pumpThree(WidgetTester tester) async {
+    Future<void> pumpThree(
+      WidgetTester tester, {
+      TunnelStatus status = const TunnelStatus.idle(),
+    }) async {
       tester.view.physicalSize = const Size(400, 2000);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpWidget(
-        three.wrap(const HomeScreen(), status: const TunnelStatus.idle()),
+        three.wrap(const HomeScreen(), status: status),
       );
       await settle(tester);
       if (find.byIcon(CommyIcons.search).evaluate().isNotEmpty) {
@@ -1127,6 +1153,17 @@ void main() {
           if (tile.name != auto) tile.name,
       ];
     }
+
+    testWidgets('the compact route keeps the Android block visible in search',
+        (tester) async {
+      await pumpThree(
+        tester,
+        status: const TunnelStatus.idle(isBlocking: true),
+      );
+      expect(find.byType(SearchField), findsOneWidget);
+      expect(find.text(Translations().route.blockedHint), findsOneWidget);
+      expect(find.byType(ConnectButton), findsNothing);
+    });
 
     testWidgets('typing narrows the list to the matching servers',
         (tester) async {

@@ -29,6 +29,18 @@ class CoreSnapshotsTest {
     }
 
     @Test
+    fun `a block is only reported while disconnected`() {
+        val error = StatusEvent.error("core_crashed", "the core stopped")
+        for (event in listOf(StatusEvent.IDLE, error)) {
+            assertEquals(true, JSONObject(event.toJson(blocking = true)).getBoolean("blocking"))
+            assertFalse(JSONObject(event.toJson()).has("blocking"))
+        }
+        for (event in listOf(StatusEvent.STARTING, StatusEvent.STOPPING, StatusEvent.connected(17))) {
+            assertFalse(JSONObject(event.toJson(blocking = true)).has("blocking"))
+        }
+    }
+
+    @Test
     fun `connected carries the moment the tunnel came up`() {
         val json = JSONObject(StatusEvent.connected(1_727_000_000_000).toJson())
 

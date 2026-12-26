@@ -88,7 +88,9 @@ class CommyVpnService : VpnService(), CommandServerHandler {
      * nothing — and the order every change of it happens in. The decisions
      * live there, where a JVM test reaches them; what is left here is Android.
      */
-    private val slot by lazy { TunnelSlot(SlotPlatform(), marks) }
+    private val slot by lazy {
+        TunnelSlot(SlotPlatform(), marks, onBlockingChanged = TunnelController::onBlockingChanged)
+    }
 
     /** Which start is still wanted; see [StartLedger]. */
     private val ledger = StartLedger()

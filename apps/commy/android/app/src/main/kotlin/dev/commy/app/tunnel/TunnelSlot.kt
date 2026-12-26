@@ -22,6 +22,7 @@ package dev.commy.app.tunnel
 internal class TunnelSlot<H : Any>(
     private val platform: Platform<H>,
     private val marks: Marks,
+    private val onBlockingChanged: (Boolean) -> Unit = {},
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
 
@@ -85,7 +86,11 @@ internal class TunnelSlot<H : Any>(
     /** [tun] is the blocking interface, with no core behind it. */
     @Volatile
     var blocking: Boolean = false
-        private set
+        private set(value) {
+            if (field == value) return
+            field = value
+            onBlockingChanged(value)
+        }
 
     @Volatile
     var isCoreUp: Boolean = false

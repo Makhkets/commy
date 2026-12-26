@@ -23,6 +23,7 @@ abstract final class TunnelStatusCodec {
       WireKeys.state,
       orElse: WireStates.idle,
     );
+    final isBlocking = json[WireKeys.blocking] == true;
     final nodeId = WireJson.stringOrNull(json, WireKeys.nodeId);
     final since = WireJson.epochMillisOrNull(json, WireKeys.since) ??
         fallbackSince ??
@@ -30,7 +31,7 @@ abstract final class TunnelStatusCodec {
 
     switch (state) {
       case WireStates.idle:
-        return const TunnelStatus.idle();
+        return TunnelStatus.idle(isBlocking: isBlocking);
       case WireStates.starting:
         return const TunnelStatus.starting();
       case WireStates.connected:
@@ -40,7 +41,7 @@ abstract final class TunnelStatusCodec {
       case WireStates.stopping:
         return const TunnelStatus.stopping();
       case WireStates.error:
-        return TunnelStatus.error(_failure(json));
+        return TunnelStatus.error(_failure(json), isBlocking: isBlocking);
     }
 
     throw WireFormatException('/status event', 'unknown state "$state"');
@@ -51,7 +52,10 @@ abstract final class TunnelStatusCodec {
   /// Used by `FakeCoreClient` and by the contract tests, which drive a real
   /// decoder with synthetic events instead of asserting on hand-built objects.
   static JsonMap encode(TunnelStatus status) => switch (status) {
-        TunnelIdle() => <String, Object?>{WireKeys.state: WireStates.idle},
+        TunnelIdle(:final isBlocking) => <String, Object?>{
+            WireKeys.state: WireStates.idle,
+            if (isBlocking) WireKeys.blocking: true,
+          },
         TunnelStarting() => <String, Object?>{
             WireKeys.state: WireStates.starting,
           },
@@ -68,8 +72,9 @@ abstract final class TunnelStatusCodec {
         TunnelStopping() => <String, Object?>{
             WireKeys.state: WireStates.stopping,
           },
-        TunnelError(:final failure) => <String, Object?>{
+        TunnelError(:final failure, :final isBlocking) => <String, Object?>{
             WireKeys.state: WireStates.error,
+            if (isBlocking) WireKeys.blocking: true,
             WireKeys.code: failure.code,
             WireKeys.reason: _reasonOf(failure),
           },

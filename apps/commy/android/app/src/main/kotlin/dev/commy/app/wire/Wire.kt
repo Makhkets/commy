@@ -117,6 +117,7 @@ internal object Wire {
 
         // /status
         const val STATE = "state"
+        const val BLOCKING = "blocking"
         const val SINCE = "since"
         const val NODE_ID = "nodeId"
         const val REASON = "reason"

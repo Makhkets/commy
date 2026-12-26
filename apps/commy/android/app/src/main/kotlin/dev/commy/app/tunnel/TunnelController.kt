@@ -22,6 +22,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
@@ -60,15 +62,22 @@ internal object TunnelController {
     private const val STOP_TIMEOUT_MS = 10_000L
 
     private val statusState = MutableStateFlow(StatusEvent.IDLE)
+    private val blockingState = MutableStateFlow(false)
+
+    /** Called only by the slot, never inferred from the user's preferences. */
+    fun onBlockingChanged(blocking: Boolean) {
+        blockingState.value = blocking
+    }
 
     /**
      * `/status`.
      *
-     * A `StateFlow` on purpose: the protocol requires the current state to be
-     * delivered the instant Dart subscribes, and a state flow does that by
-     * construction instead of by remembering to.
+     * Replay both facts on subscription. The blocking interface may also
+     * go away while the core remains idle, without a new status transition.
      */
-    val status: Flow<String> = statusState.map(StatusEvent::toJson)
+    val status: Flow<String> = statusState.combine(blockingState) { event, blocking ->
+        event.toJson(blocking)
+    }.distinctUntilChanged()
 
     private val trafficFlow = events()
     private val logsFlow = events()
