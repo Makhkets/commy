@@ -48,7 +48,9 @@ matching the tag out of this file and uses it as the release notes.
   when Android connects before the app has saved that selection.
 - Failover counts misses per connected session, server and probe URL.
   If a batch of six alternatives cannot respond, the next pair of misses
-  tries later servers. Late responses cannot select a deleted candidate.
+  tries later servers. Late responses cannot select a deleted candidate or
+  undo a newer manual check. The home screen reuses the measured latency
+  after a switch and shows missed checks without repeated pop-ups.
 - Closed connections leave the live list. A delayed close request checks both
   the connection ID and start time.
 - Android can report an interrupted session even after the system discarded

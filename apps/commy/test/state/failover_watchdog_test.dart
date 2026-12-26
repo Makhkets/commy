@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:commy/src/state/access_check.dart';
 import 'package:commy/src/state/failover_watchdog.dart';
 import 'package:commy/src/state/library_providers.dart';
 import 'package:commy/src/state/settings_controller.dart';
@@ -120,6 +121,115 @@ void main() {
     expect(restarted, isFalse);
     final notice = container.read(tunnelControllerProvider).notice;
     expect(notice?.kind, TunnelNoticeKind.failedOver);
+    expect(
+      container.read(accessCheckProvider),
+      const AccessCheck(passed: true, milliseconds: 30),
+    );
+  });
+
+  test('scheduled answers refresh access without a toast or an extra request',
+      () async {
+    final watchdog = await connect(others: []);
+    container.listen(accessCheckProvider, (_, __) {});
+    final current = SingBoxTags.forNode(chosen);
+    container.read(tunnelControllerProvider.notifier).clearNotice();
+    core.seen.clear();
+    core.setLatency(current, const Duration(milliseconds: 74));
+    await watchdog.check();
+    expect(
+      container.read(accessCheckProvider),
+      const AccessCheck(passed: true, milliseconds: 74),
+    );
+    core.setLatency(current, null);
+    await watchdog.check();
+    expect(
+      container.read(accessCheckProvider),
+      const AccessCheck(passed: false),
+    );
+    await watchdog.check();
+    core.setLatency(current, const Duration(milliseconds: 21));
+    await watchdog.check();
+    expect(
+      container.read(accessCheckProvider),
+      const AccessCheck(passed: true, milliseconds: 21),
+    );
+    expect(core.seen, List.filled(4, current));
+    expect(container.read(tunnelControllerProvider).notice, isNull);
+  });
+
+  test('a check in progress already has the route and skips the next tick',
+      () async {
+    final watchdog = await connect();
+    final selected = SingBoxTags.forNode(chosen);
+    core.seen.clear();
+    final held = core.hold(selected);
+    final manual = container.read(tunnelControllerProvider.notifier).check();
+    await pumpEventQueue();
+    expect(container.read(tunnelControllerProvider).isChecking, isTrue);
+    await watchdog.check();
+    held.complete(const Duration(milliseconds: 57));
+    await manual;
+    expect(core.seen, [selected]);
+    expect(
+      container.read(accessCheckProvider),
+      const AccessCheck(passed: true, milliseconds: 57),
+    );
+  });
+
+  test('a fresh manual answer supersedes an older timeout and its misses',
+      () async {
+    final watchdog = await connect();
+    final selected = SingBoxTags.forNode(chosen);
+    core.setLatency(selected, null);
+    await watchdog.check();
+    final held = core.hold(selected);
+    final older = watchdog.check();
+    core.setLatency(selected, const Duration(milliseconds: 42));
+    await container.read(tunnelControllerProvider.notifier).check();
+    held.complete(null);
+    await older;
+    expect(
+      container.read(accessCheckProvider),
+      const AccessCheck(passed: true, milliseconds: 42),
+    );
+    core.setLatency(selected, null);
+    await watchdog.check();
+    expect(harness.settingsRepository.selectedNodeId, chosen.id);
+  });
+
+  test('a manual success between ticks breaks a run of missed checks',
+      () async {
+    final watchdog = await connect();
+    final selected = SingBoxTags.forNode(chosen);
+    core.setLatency(selected, null);
+    await watchdog.check();
+    core.setLatency(selected, const Duration(milliseconds: 19));
+    await container.read(tunnelControllerProvider.notifier).check();
+    core.setLatency(selected, null);
+    await watchdog.check();
+    expect(harness.settingsRepository.selectedNodeId, chosen.id);
+    expect(core.seen, isNot(contains(SingBoxTags.forNode(sibling))));
+  });
+
+  test('a late candidate cannot replace a server just verified by the user',
+      () async {
+    final watchdog = await connect();
+    final selected = SingBoxTags.forNode(chosen);
+    core.setLatency(selected, null);
+    await watchdog.check();
+    final held = core.hold(SingBoxTags.forNode(sibling));
+    final older = watchdog.check();
+    await pumpEventQueue();
+    expect(core.seen, contains(SingBoxTags.forNode(sibling)));
+    core.setLatency(selected, const Duration(milliseconds: 19));
+    await container.read(tunnelControllerProvider.notifier).check();
+    held.complete(const Duration(milliseconds: 3));
+    await older;
+    expect(harness.settingsRepository.selectedNodeId, chosen.id);
+    expect(
+      container.read(accessCheckProvider),
+      const AccessCheck(passed: true, milliseconds: 19),
+    );
   });
 
   test('a server that answers is never moved off', () async {

@@ -607,9 +607,9 @@ class TunnelActionState {
   /// A one-line success message worth showing once, e.g. the check result.
   final TunnelNotice? notice;
 
-  /// What the last access check said — the same notice the toast shows,
-  /// kept after the toast has cleared [notice], for the route's internet
-  /// stop. `null` while a check runs and once the server changes.
+  /// Latest answer for the route's internet stop. Foreground checks also
+  /// produce a toast. The watchdog updates the route silently. Cleared on a
+  /// new foreground check or a change to an untested server.
   final TunnelNotice? lastCheck;
 
   /// The configuration handed to the core on the last successful start.
@@ -1229,15 +1229,17 @@ class TunnelController extends Notifier<TunnelActionState> {
   /// disconnect or a new connect in between — is dropped: "the check failed"
   /// after the user has already disconnected is a report about nothing.
   Future<void> check({bool includeIp = false}) async {
-    final epoch = ++_checkEpoch;
+    final preparation = ++_checkEpoch;
     final tag = await _liveOutboundTag();
-    if (!ref.mounted || epoch != _checkEpoch) {
+    if (!ref.mounted || preparation != _checkEpoch) {
       return;
     }
     if (tag == null) {
       _invalidateCheck();
       return;
     }
+    // Invalidate a background check started while resolving the live tag.
+    final epoch = ++_checkEpoch;
     state = state.copyWith(
       isChecking: true,
       clearNotice: true,
@@ -1339,15 +1341,39 @@ class TunnelController extends Notifier<TunnelActionState> {
   /// Drops the last notice once it has been shown.
   void clearNotice() => state = state.copyWith(clearNotice: true);
 
+  /// Background measurements are valid only while this revision stays the
+  /// same. A foreground check, a new target or a transition takes precedence.
+  int? get watchdogRevision =>
+      _stopping || _connecting || state.isChecking || state.isBusy || !_isUp
+          ? null
+          : _checkEpoch;
+
+  /// Reuses a watchdog measurement on the route without sending a notice.
+  void reportWatchdogCheck(Duration? latency) {
+    state = state.copyWith(
+      lastCheck: latency == null
+          ? const TunnelNotice(TunnelNoticeKind.checkFailed)
+          : TunnelNotice(
+              TunnelNoticeKind.checkPassed,
+              milliseconds: latency.inMilliseconds,
+            ),
+    );
+  }
+
   /// Says that failover moved the traffic to [to] — after [selectNode] did
   /// the moving and said "switched", which reads as if the user had tapped.
-  void reportFailover(ProxyNode to) {
+  void reportFailover(ProxyNode to, Duration latency) {
     state = state.copyWith(
       notice: TunnelNotice(
         TunnelNoticeKind.failedOver,
         name: NodeLabel.of(to).text,
       ),
-      clearLastCheck: true,
+      lastCheck: state.isChecking || state.lastCheck != null
+          ? null
+          : TunnelNotice(
+              TunnelNoticeKind.checkPassed,
+              milliseconds: latency.inMilliseconds,
+            ),
     );
   }
 

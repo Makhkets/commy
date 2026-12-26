@@ -133,14 +133,21 @@ class FailoverWatchdog {
   Future<void> _check(_FailoverSession session) async {
     final current = _ref.read(selectedNodeProvider);
     if (current == null) return;
+    final tunnel = _ref.read(tunnelControllerProvider.notifier);
+    final revision = tunnel.watchdogRevision;
+    if (revision == null) return;
+    if (revision != session.revision) {
+      session
+        ..resetMisses()
+        ..revision = revision;
+    }
     final probe = session.target.probe;
     final delay = await _measure(current, probe);
-    // Never launch the next batch with a target the user just replaced.
-    if (!_isCurrent(session)) return;
+    // Never overwrite a newer check or probe a target since replaced.
+    if (!_isCurrent(session) || tunnel.watchdogRevision != revision) return;
+    tunnel.reportWatchdogCheck(delay);
     if (delay != null) {
-      session
-        ..misses = 0
-        ..tried.clear();
+      session.resetMisses();
       return;
     }
     if (++session.misses < threshold) return;
@@ -156,7 +163,7 @@ class FailoverWatchdog {
       for (final node in candidates)
         _measure(node, probe).then((latency) => (node.id, latency)),
     ]);
-    if (!_isCurrent(session)) return;
+    if (!_isCurrent(session) || tunnel.watchdogRevision != revision) return;
     // A subscription refresh can remove candidates while their requests run.
     final available = <String, ProxyNode>{
       for (final node in _ref.read(nodesProvider).value ?? const <ProxyNode>[])
@@ -173,7 +180,7 @@ class FailoverWatchdog {
         bestLatency = latency;
       }
     }
-    if (best == null) {
+    if (best == null || bestLatency == null) {
       session.tried.addAll(candidates.map((node) => node.id));
       logger.info(
         'no candidate in this batch answered; staying',
@@ -181,14 +188,13 @@ class FailoverWatchdog {
       );
       return;
     }
-    final tunnel = _ref.read(tunnelControllerProvider.notifier);
     await tunnel.selectNode(best);
     final after = _target();
     if (after != null &&
         after.nodeId == best.id &&
         after.since == session.target.since &&
         after.probe == probe) {
-      tunnel.reportFailover(best);
+      tunnel.reportFailover(best, bestLatency);
       logger.info('switched to another server', tag: 'failover');
     }
   }
@@ -237,6 +243,12 @@ final class _FailoverSession {
 
   final _WatchTarget target;
   final tried = <String>{};
+  int? revision;
   int misses = 0;
   bool checking = false;
+
+  void resetMisses() {
+    misses = 0;
+    tried.clear();
+  }
 }
