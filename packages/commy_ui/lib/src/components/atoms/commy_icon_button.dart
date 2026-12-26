@@ -67,6 +67,9 @@ class CommyIconButton extends StatelessWidget {
     }
 
     final button = Semantics(
+      // A sliver row can merge the first action with surrounding text.
+      // Reading the failure must not focus the button that dismisses it.
+      container: true,
       button: true,
       enabled: enabled,
       // Said, not only painted. The latched state is a wash at 1.1:1 and a

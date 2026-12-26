@@ -53,6 +53,30 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('a screen reader can read the failure without dismissing it',
+      (tester) async {
+    final handle = tester.ensureSemantics();
+    var dismissed = false;
+    await pumpCommy(
+      tester,
+      size: const Size(360, 240),
+      child: ErrorBanner(
+        message: 'Connection lost',
+        actionLabel: 'Open logs',
+        onAction: () {},
+        dismissSemanticLabel: 'Dismiss',
+        onDismiss: () => dismissed = true,
+      ),
+    );
+    expect(find.bySemanticsLabel('Connection lost'), findsOneWidget);
+    final close = find.bySemanticsLabel('Dismiss');
+    expect(close, findsOneWidget);
+    expect(tester, meetsGuideline(androidTapTargetGuideline));
+    await tester.tap(close);
+    expect(dismissed, isTrue);
+    handle.dispose();
+  });
+
   testWidgets("a banner's action is a 48 pt button", (tester) async {
     final handle = tester.ensureSemantics();
     var retried = 0;

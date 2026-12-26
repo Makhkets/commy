@@ -174,13 +174,11 @@ void main() {
         ),
       );
       expect(find.byType(ErrorBanner), findsOneWidget);
-      final close = find.descendant(
-        of: find.byType(ErrorBanner),
-        matching: find.byIcon(CommyIcons.close),
+      expect(
+        find.bySemanticsLabel(t.error.coreCrashed.message),
+        findsOneWidget,
       );
-      await tester.ensureVisible(close);
-      await settle(tester);
-      await tester.tap(close);
+      await tester.tap(find.bySemanticsLabel(t.a11y.dismiss));
       await settle(tester);
       expect(find.byType(ErrorBanner), findsNothing);
       expect(find.text(t.route.blockedHint), findsOneWidget);
