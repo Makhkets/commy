@@ -72,9 +72,11 @@ scripts:
         - test
       flutter: false
 
+  # Bootstrap owns dependency resolution. Tests must use that package
+  # graph even when the registry is unreachable mid-run.
   test:flutter:
     description: Tests of the Flutter packages and the app.
-    run: melos exec -c 1 --fail-fast -- "flutter test"
+    run: melos exec -c 1 --fail-fast -- "flutter test --no-pub"
     packageFilters:
       dirExists:
         - test
@@ -85,7 +87,7 @@ scripts:
       Golden tests, all three themes: the design system's components and the
       application's screens. Skipped outside Linux — the images are Skia
       output and Skia rasterises text differently per platform.
-    run: melos exec -c 1 --fail-fast -- "flutter test --tags golden"
+    run: melos exec -c 1 --fail-fast -- "flutter test --no-pub --tags golden"
     packageFilters:
       scope:
         - commy_ui
