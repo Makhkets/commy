@@ -38,17 +38,22 @@ matching the tag out of this file and uses it as the release notes.
   a deleted subscription or apply an address the user did not review.
 - The home screen previews the first connection after import. A second tap can
   cancel a start while the app is still reading the server list or rules.
+  The first automatic check now runs once through the submitted server even
+  when Android connects before the app has saved that selection.
 - Closed connections leave the live list. A delayed close request checks both
   the connection ID and start time.
 - Android can report an interrupted session even after the system discarded
   its notification. Dismissing a failure keeps the block indicator visible.
   DNS queries can still escape after process death until the service returns.
 - Long server lists build visible rows on demand. Improved large-text layouts,
-  landscape search and accessibility of icon buttons.
+  landscape search and screen reader access to icon buttons, settings rows
+  and labelled fields with separate controls.
 - Redaction covers log tags and exported snapshots as well as messages.
 
 ### Build and testing
 
+- Flutter tests now use the dependencies installed at bootstrap, so a package
+  registry outage during the run cannot interrupt a later Flutter package.
 - Updated Android screenshots, feature graphics and descriptions in English
   and Russian. Added an isolated emulator scenario with local HTTP probes.
 - Pinned the Gradle distribution checksum and removed dependency metadata from
