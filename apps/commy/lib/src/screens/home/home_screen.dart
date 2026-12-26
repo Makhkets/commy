@@ -618,7 +618,9 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
       subscriptionName: t.home.manualGroup,
     );
     final hidden = filter.hiddenUnavailable(nodes);
-    final showAuto = hasChoice && !filter.isSearching;
+    final showAuto = hasChoice &&
+        !filter.isSearching &&
+        (ref.watch(settingsProvider).value?.isLatencyProbeEnabled ?? false);
     final autoInside = subscriptions.length == 1 && byOwner[null] == null;
     final rows = <WidgetBuilder>[];
     final keyboard = widget.keyboard;

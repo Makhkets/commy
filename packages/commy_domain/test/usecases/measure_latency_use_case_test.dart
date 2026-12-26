@@ -90,6 +90,17 @@ void main() {
     expect(MeasureLatencyUseCase.canMeasure(_hysteria, PingMethod.get), isTrue);
   });
 
+  test('GET rejects a private endpoint before passing it to the core',
+      () async {
+    settings.value = const AppSettings(
+      latencyProbeUrl: 'https://check.example/api?key=private',
+    );
+
+    final result = await measure(node: _reality, outboundTag: 'node-cz');
+    expect(result.failureOrNull, isA<ConfigInvalidFailure>());
+    expect(core.probe, isNull);
+  });
+
   test('GET without a probe URL is a failure to report, not a dash', () async {
     settings.value = const AppSettings(latencyProbeUrl: '');
 

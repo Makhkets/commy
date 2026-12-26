@@ -1,5 +1,4 @@
 import 'package:commy/src/di/repository_providers.dart';
-import 'package:commy/src/state/service_endpoint.dart';
 import 'package:commy/src/state/settings_controller.dart';
 import 'package:commy_domain/commy_domain.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -100,6 +99,27 @@ void main() {
       (await store.read()).valueOrNull!.latencyProbeUrl,
       AppSettings.defaultLatencyProbeUrl,
     );
+  });
+
+  test('clearing a mirror cannot silently resume a previous schedule',
+      () async {
+    await controller.setRuleSetUpdateDays(7);
+    await controller.setRuleSetSource('');
+    await controller.setRuleSetSource('https://mirror.example/{tag}.srs');
+    final settings = (await store.read()).valueOrNull!;
+    expect(settings.isRuleSetSourceEnabled, isTrue);
+    expect(settings.ruleSetUpdateDays, 0);
+    expect(settings.isRuleSetAutoUpdateEnabled, isFalse);
+  });
+
+  test('an invalid source or interval cannot overwrite the current one',
+      () async {
+    await controller
+        .setRuleSetSource('https://mirror.example/{tag}?key=secret');
+    await controller.setRuleSetUpdateDays(4);
+    final settings = (await store.read()).valueOrNull!;
+    expect(settings.ruleSetSource, AppSettings.defaultRuleSetSource);
+    expect(settings.ruleSetUpdateDays, 0);
   });
 
   test('public service addresses can be IPv4, IPv6 or named hosts', () {

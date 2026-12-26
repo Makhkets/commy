@@ -421,7 +421,11 @@ void main() {
       // winner a choice. The app draws its own row off the same rule, so the
       // two can never disagree about whether the group is there.
       expect(
-        SingBoxConfigBuilder.usesAutoGroup(autoSelect: true, nodeCount: 1),
+        SingBoxConfigBuilder.usesAutoGroup(
+          autoSelect: true,
+          nodeCount: 1,
+          probe: AppSettings.defaults.latencyEndpoint,
+        ),
         isFalse,
       );
 

@@ -368,6 +368,9 @@ final autoCheckProvider = Provider<void>((ref) {
       return;
     }
     probed = status.since;
+    if (ref.read(settingsProvider).value?.isLatencyProbeEnabled == false) {
+      return;
+    }
     unawaited(ref.read(tunnelControllerProvider.notifier).check());
   });
 });
@@ -1118,6 +1121,9 @@ class TunnelController extends Notifier<TunnelActionState> {
   /// with whatever the core happens to prefer this minute would quietly lose
   /// the choice they made by hand.
   Future<void> selectAuto() async {
+    if (ref.read(settingsProvider).value?.isLatencyProbeEnabled == false) {
+      return;
+    }
     final wasAuto = ref.read(autoSelectedProvider);
     if (!await _setAutoSelect(enabled: true) || !_isUp) {
       return;

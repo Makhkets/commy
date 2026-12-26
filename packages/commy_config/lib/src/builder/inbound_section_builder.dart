@@ -52,7 +52,7 @@ abstract final class InboundSectionBuilder {
     return <Map<String, Object?>>[
       tun(settings: settings, routing: routing, platform: platform),
       if (settings.allowLan ||
-          (settings.isIpCheckEnabled && localAuth != null))
+          (settings.ipCheckEndpoint != null && localAuth != null))
         mixed(settings: settings, localAuth: localAuth),
     ];
   }

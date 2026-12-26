@@ -4,6 +4,7 @@ import 'package:commy_domain/src/entities/log_line.dart';
 import 'package:commy_domain/src/entities/node_sort.dart';
 import 'package:commy_domain/src/entities/ping_method.dart';
 import 'package:commy_domain/src/entities/rule_set.dart';
+import 'package:commy_domain/src/entities/service_endpoint.dart';
 
 /// Theme preference. Deliberately not Flutter's `ThemeMode`: rule R5.
 enum AppThemeMode {
@@ -84,54 +85,60 @@ class AppSettings {
   });
 
   /// Restores the settings from the map produced by [toJson].
-  factory AppSettings.fromJson(JsonMap json) => AppSettings(
-        themeMode: AppThemeMode.values.byName(
-          JsonRead.stringOr(json, 'themeMode', orElse: 'slate'),
-        ),
-        // A size this build does not know — written by a newer one, or by
-        // hand — is the system's size, not a failure to read the settings.
-        textSize: AppTextSize.values
-                .asNameMap()[JsonRead.stringOrNull(json, 'textSize')] ??
-            AppTextSize.medium,
-        reduceMotion: JsonRead.boolean(json, 'reduceMotion', orElse: false),
-        locale: JsonRead.stringOrNull(json, 'locale'),
-        autoConnect: JsonRead.boolean(json, 'autoConnect', orElse: false),
-        autoSelect: JsonRead.boolean(json, 'autoSelect', orElse: false),
-        startOnBoot: JsonRead.boolean(json, 'startOnBoot', orElse: false),
-        hideUnavailable: JsonRead.boolean(
-          json,
-          'hideUnavailable',
-          orElse: false,
-        ),
-        failover: JsonRead.boolean(json, 'failover', orElse: false),
-        sendDeviceId: JsonRead.boolean(json, 'sendDeviceId', orElse: true),
-        nodeSort: NodeSort.values.byName(
-          JsonRead.stringOr(json, 'nodeSort', orElse: 'panel'),
-        ),
-        pingMethod: PingMethod.fromName(
-          JsonRead.stringOrNull(json, 'pingMethod'),
-        ),
-        latencyProbeUrl: JsonRead.stringOr(
-          json,
-          'latencyProbeUrl',
-          orElse: defaultLatencyProbeUrl,
-        ),
-        ipCheckUrl: JsonRead.stringOr(json, 'ipCheckUrl', orElse: ''),
-        ruleSetSource: _ruleSetSourceOf(json),
-        ruleSetUpdateDays: _updateDaysOf(json),
-        logLevel: LogLevel.values.byName(
-          JsonRead.stringOr(json, 'logLevel', orElse: 'info'),
-        ),
-        allowLan: JsonRead.boolean(json, 'allowLan', orElse: false),
-        mixedPort: JsonRead.integerOr(
-          json,
-          'mixedPort',
-          orElse: defaultMixedPort,
-        ),
-        tunStack: TunStack.values.byName(
-          JsonRead.stringOr(json, 'tunStack', orElse: 'gvisor'),
-        ),
-      );
+  factory AppSettings.fromJson(JsonMap json) {
+    // Older backups that predate a preference have no key. A present but
+    // unusable endpoint means checks must wait for the user to choose one.
+    final probe = json.containsKey('latencyProbeUrl')
+        ? ServiceEndpoint.latency.stored(json['latencyProbeUrl'])
+        : defaultLatencyProbeUrl;
+    final source = _ruleSetSourceOf(json);
+    return AppSettings(
+      themeMode: AppThemeMode.values.byName(
+        JsonRead.stringOr(json, 'themeMode', orElse: 'slate'),
+      ),
+      // A size this build does not know — written by a newer one, or by
+      // hand — is the system's size, not a failure to read the settings.
+      textSize: AppTextSize.values
+              .asNameMap()[JsonRead.stringOrNull(json, 'textSize')] ??
+          AppTextSize.medium,
+      reduceMotion: JsonRead.boolean(json, 'reduceMotion', orElse: false),
+      locale: JsonRead.stringOrNull(json, 'locale'),
+      autoConnect: JsonRead.boolean(json, 'autoConnect', orElse: false),
+      autoSelect: probe.isNotEmpty &&
+          JsonRead.boolean(json, 'autoSelect', orElse: false),
+      startOnBoot: JsonRead.boolean(json, 'startOnBoot', orElse: false),
+      hideUnavailable: JsonRead.boolean(
+        json,
+        'hideUnavailable',
+        orElse: false,
+      ),
+      failover:
+          probe.isNotEmpty && JsonRead.boolean(json, 'failover', orElse: false),
+      sendDeviceId: JsonRead.boolean(json, 'sendDeviceId', orElse: true),
+      nodeSort: NodeSort.values.byName(
+        JsonRead.stringOr(json, 'nodeSort', orElse: 'panel'),
+      ),
+      pingMethod: PingMethod.fromName(
+        JsonRead.stringOrNull(json, 'pingMethod'),
+      ),
+      latencyProbeUrl: probe,
+      ipCheckUrl: ServiceEndpoint.ip.stored(json['ipCheckUrl']),
+      ruleSetSource: source,
+      ruleSetUpdateDays: source.isEmpty ? 0 : _updateDaysOf(json),
+      logLevel: LogLevel.values.byName(
+        JsonRead.stringOr(json, 'logLevel', orElse: 'info'),
+      ),
+      allowLan: JsonRead.boolean(json, 'allowLan', orElse: false),
+      mixedPort: JsonRead.integerOr(
+        json,
+        'mixedPort',
+        orElse: defaultMixedPort,
+      ),
+      tunStack: TunStack.values.byName(
+        JsonRead.stringOr(json, 'tunStack', orElse: 'gvisor'),
+      ),
+    );
+  }
 
   /// Probe used by the latency test. Always goes *through* the proxy.
   static const String defaultLatencyProbeUrl =
@@ -166,12 +173,14 @@ class AppSettings {
   static const String ruleSetKindToken = '{kind}';
 
   static String _ruleSetSourceOf(JsonMap json) {
-    final stored = JsonRead.stringOr(
-      json,
-      'ruleSetSource',
-      orElse: defaultRuleSetSource,
-    );
-    return stored == legacyRuleSetSource ? defaultRuleSetSource : stored;
+    if (!json.containsKey('ruleSetSource')) return defaultRuleSetSource;
+    final stored = json['ruleSetSource'];
+    if (stored == legacyRuleSetSource) return defaultRuleSetSource;
+    if (stored is! String ||
+        !AppSettings(ruleSetSource: stored).isRuleSetSourceEnabled) {
+      return '';
+    }
+    return stored.trim();
   }
 
   /// What [ruleSetUpdateDays] may be: off, daily, weekly, monthly.
@@ -321,8 +330,14 @@ class AppSettings {
   /// TUN stack the core uses.
   final TunStack tunStack;
 
-  /// Whether the latency test is switched on at all.
-  bool get isLatencyProbeEnabled => latencyProbeUrl.isNotEmpty;
+  /// Validated target shared by manual, diagnostic and automatic checks.
+  Uri? get latencyEndpoint => ServiceEndpoint.latency.parse(latencyProbeUrl);
+
+  /// Whether the latency test has an approved destination.
+  bool get isLatencyProbeEnabled => latencyEndpoint != null;
+
+  /// The user-selected HTTPS address for manual IP checks.
+  Uri? get ipCheckEndpoint => ServiceEndpoint.ip.parse(ipCheckUrl);
 
   /// Whether the external IP check is configured.
   bool get isIpCheckEnabled => ipCheckUrl.isNotEmpty;
@@ -336,10 +351,25 @@ class AppSettings {
 
   /// Whether rule sets on disk are refreshed on their own.
   bool get isRuleSetAutoUpdateEnabled =>
-      ruleSetUpdateDays > 0 && isRuleSetSourceEnabled;
+      ruleSetUpdateDays > 0 &&
+      ruleSetUpdateChoices.contains(ruleSetUpdateDays) &&
+      isRuleSetSourceEnabled;
 
   static final _mirrorAddress = RegExp(
     r'^https?://(?:[^:/?#@\s\\]+|\[[0-9a-f:.]+\])(?::[0-9]{1,5})?(?:[/?][^#\s\\]*)?$',
+    caseSensitive: false,
+  );
+
+  // Templates live in ordinary settings. Public formatting parameters are
+  // useful on mirrors. Signed links and subscription paths belong elsewhere.
+  static final _privateMirrorKey = RegExp(
+    '^(?:.*[-_])?(?:access[-_]?token|api[-_]?key|token|key|password|pass|'
+    r'auth|authorization|signature|secret|credential|uuid)$',
+    caseSensitive: false,
+  );
+  static final _subscriptionPath = RegExp(
+    '^(?:sub|subscribe|subscription|token|key|'
+    r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$',
     caseSensitive: false,
   );
 
@@ -362,6 +392,16 @@ class AppSettings {
         uri.userInfo.isNotEmpty ||
         uri.port < 1 ||
         uri.port > 65535) {
+      return null;
+    }
+    try {
+      if (uri.queryParameters.keys.any(_privateMirrorKey.hasMatch) ||
+          uri.pathSegments.any(
+            (part) => part != tag && _subscriptionPath.hasMatch(part),
+          )) {
+        return null;
+      }
+    } on FormatException {
       return null;
     }
     return uri;
@@ -424,17 +464,17 @@ class AppSettings {
         'reduceMotion': reduceMotion,
         'locale': locale,
         'autoConnect': autoConnect,
-        'autoSelect': autoSelect,
+        'autoSelect': autoSelect && isLatencyProbeEnabled,
         'startOnBoot': startOnBoot,
         'hideUnavailable': hideUnavailable,
-        'failover': failover,
+        'failover': failover && isLatencyProbeEnabled,
         'sendDeviceId': sendDeviceId,
         'nodeSort': nodeSort.name,
         'pingMethod': pingMethod.name,
-        'latencyProbeUrl': latencyProbeUrl,
-        'ipCheckUrl': ipCheckUrl,
-        'ruleSetSource': ruleSetSource,
-        'ruleSetUpdateDays': ruleSetUpdateDays,
+        'latencyProbeUrl': latencyEndpoint?.toString() ?? '',
+        'ipCheckUrl': ipCheckEndpoint?.toString() ?? '',
+        'ruleSetSource': isRuleSetSourceEnabled ? ruleSetSource.trim() : '',
+        'ruleSetUpdateDays': isRuleSetAutoUpdateEnabled ? ruleSetUpdateDays : 0,
         'logLevel': logLevel.name,
         'allowLan': allowLan,
         'mixedPort': mixedPort,

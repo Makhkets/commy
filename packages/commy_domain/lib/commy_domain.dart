@@ -38,6 +38,7 @@ export 'src/entities/recovery_policy.dart';
 export 'src/entities/routing.dart';
 export 'src/entities/routing_profile.dart';
 export 'src/entities/rule_set.dart';
+export 'src/entities/service_endpoint.dart';
 export 'src/entities/subscription.dart';
 export 'src/entities/subscription_identity.dart';
 export 'src/entities/subscription_payload.dart';

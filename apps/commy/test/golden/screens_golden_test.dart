@@ -21,7 +21,6 @@ import 'package:commy/src/screens/settings/settings_screen.dart';
 import 'package:commy/src/state/import_controller.dart';
 import 'package:commy/src/state/measurement_controller.dart';
 import 'package:commy/src/state/measurement_report.dart';
-import 'package:commy/src/state/service_endpoint.dart';
 import 'package:commy/src/state/tunnel_controller.dart';
 import 'package:commy/src/widgets/notice_host.dart';
 import 'package:commy/src/widgets/toast_messenger.dart';

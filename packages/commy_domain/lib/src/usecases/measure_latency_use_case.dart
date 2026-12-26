@@ -76,8 +76,7 @@ class MeasureLatencyUseCase {
   ///
   /// Only a TCP handshake needs something of the server — a TCP port — and
   /// only some servers have one; see [acceptsTcp].
-  static bool canMeasure(ProxyNode node, PingMethod method) =>
-      switch (method) {
+  static bool canMeasure(ProxyNode node, PingMethod method) => switch (method) {
         PingMethod.get || PingMethod.icmp => true,
         PingMethod.tcp => acceptsTcp(node),
       };
@@ -198,12 +197,12 @@ class MeasureLatencyUseCase {
     String outboundTag,
     AppSettings appSettings,
   ) async {
-    if (!appSettings.isLatencyProbeEnabled) {
+    if (appSettings.latencyProbeUrl.isEmpty) {
       return const Err<Duration?, CommyFailure>(
         ConfigInvalidFailure('Latency probe URL is not configured'),
       );
     }
-    final url = Uri.tryParse(appSettings.latencyProbeUrl);
+    final url = appSettings.latencyEndpoint;
     if (url == null) {
       return const Err<Duration?, CommyFailure>(
         ConfigInvalidFailure('Latency probe URL is not a valid URL'),

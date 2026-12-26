@@ -22,12 +22,13 @@ void main() {
   late _Network network;
   late _Probe probe;
   late _Core core;
+  late MemorySettingsRepository settings;
 
   DiagnoseNodeUseCase useCase() => DiagnoseNodeUseCase(
         network: network,
         probe: probe,
         core: core,
-        settings: MemorySettingsRepository(),
+        settings: settings,
         routing: MemoryRoutingRepository(),
         generator: _Generator(),
       );
@@ -36,6 +37,7 @@ void main() {
     network = _Network();
     probe = _Probe();
     core = _Core();
+    settings = MemorySettingsRepository();
   });
 
   StepStatus statusOf(NodeDiagnosis diagnosis, DiagnosisStep step) =>
@@ -56,6 +58,15 @@ void main() {
     expect(progress.first, DiagnosisVerdict.running);
     expect(progress.last, DiagnosisVerdict.works);
     expect(network.serverNames, <String>['www.microsoft.com']);
+  });
+
+  test('an unsafe proxy check address is skipped during diagnosis', () async {
+    settings.settings = const AppSettings(
+      latencyProbeUrl: 'https://user:pass@check.example/test',
+    );
+    final diagnosis = await useCase()(vlessReality);
+    expect(diagnosis.verdict, DiagnosisVerdict.reachable);
+    expect(statusOf(diagnosis, DiagnosisStep.proxy), StepStatus.skipped);
   });
 
   test('a name that does not resolve stops there', () async {

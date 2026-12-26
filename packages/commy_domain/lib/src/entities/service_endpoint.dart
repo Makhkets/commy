@@ -7,6 +7,11 @@ enum ServiceEndpoint {
   /// The connectivity test also supports the core's HTTP 204 probes.
   latency;
 
+  /// The safe value for persisted settings. An invalid configured destination
+  /// cannot silently opt a user into the default service.
+  String stored(Object? input) =>
+      input is String ? parse(input)?.toString() ?? '' : '';
+
   /// Validates an absolute public service URL without making a request.
   Uri? parse(String input) {
     final value = input.trim();

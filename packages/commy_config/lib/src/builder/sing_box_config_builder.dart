@@ -43,16 +43,14 @@ class SingBoxConfigBuilder {
 
   /// Whether a document built for [nodeCount] servers carries the Auto group.
   ///
-  /// Public because the app has to draw the same answer: a screen that offers
-  /// Auto for a single server offers a group the document does not contain,
-  /// and then nothing the user taps can be pointed at. Two conditions, and the
-  /// second is the one that is easy to forget — a group of one measures one
-  /// server against itself and calls the winner a choice.
+  /// Use the same rule for the selector and the UI. A urltest group without
+  /// an address would let the core pick a different service by itself.
   static bool usesAutoGroup({
     required bool autoSelect,
     required int nodeCount,
+    required Uri? probe,
   }) =>
-      autoSelect && nodeCount > 1;
+      autoSelect && nodeCount > 1 && probe != null;
 
   /// Builds the configuration described by [request].
   Result<ConfigBuildResult, CommyFailure> build(
@@ -115,14 +113,16 @@ class SingBoxConfigBuilder {
     }
 
     final selectedTag = SingBoxTags.forNode(selected);
+    final probe = request.settings.latencyEndpoint;
     final useAuto = usesAutoGroup(
       autoSelect: request.autoSelect,
+      probe: probe,
       // Counted after the loop: a group is made of what was built, and a group
       // of one is no group.
       nodeCount: memberTags.length,
     );
     if (useAuto) {
-      outbounds.add(_autoGroup(request, memberTags));
+      outbounds.add(_autoGroup(probe!, memberTags));
     }
     outbounds
       ..add(<String, Object?>{
@@ -250,16 +250,12 @@ class SingBoxConfigBuilder {
     }
   }
 
-  Map<String, Object?> _autoGroup(
-    SingBoxBuildRequest request,
-    List<String> memberTags,
-  ) {
-    final probe = request.settings.latencyProbeUrl;
+  Map<String, Object?> _autoGroup(Uri probe, List<String> memberTags) {
     return <String, Object?>{
       SingBoxKeys.type: SingBoxKeys.typeUrlTest,
       SingBoxKeys.tag: SingBoxTags.autoGroup,
       SingBoxKeys.groupOutbounds: memberTags,
-      if (probe.isNotEmpty) SingBoxKeys.groupUrl: probe,
+      SingBoxKeys.groupUrl: probe.toString(),
       SingBoxKeys.groupInterval: autoGroupInterval,
       SingBoxKeys.groupTolerance: autoGroupTolerance,
     };

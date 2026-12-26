@@ -210,7 +210,7 @@ void main() {
       settings: const AppSettings(
         ipCheckUrl: 'bad-input-never-echo-this',
         ruleSetSource:
-            'https://{kind}.lists.example/private/{tag}.srs?key=hidden',
+            'https://{kind}.lists.example/private/{tag}.srs?format=hidden',
         latencyProbeUrl: 'https://ping.example/test?apikey=hidden',
       ),
       policy: RoutingPolicy.defaults.copyWith(
@@ -228,6 +228,7 @@ void main() {
     expect(find.textContaining('never-echo'), findsNothing);
     expect(find.textContaining('private/'), findsNothing);
     expect(find.textContaining('key=hidden'), findsNothing);
+    expect(find.textContaining('format=hidden'), findsNothing);
   });
 
   testWidgets('a disabled source is named and LAN sharing names the port',

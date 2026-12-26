@@ -9,7 +9,6 @@ import 'package:commy/src/screens/settings/backup_section.dart';
 import 'package:commy/src/screens/settings/rule_sets_screen.dart';
 import 'package:commy/src/screens/settings/service_address_sheet.dart';
 import 'package:commy/src/state/library_providers.dart';
-import 'package:commy/src/state/service_endpoint.dart';
 import 'package:commy/src/state/settings_controller.dart';
 import 'package:commy/src/widgets/async_section.dart';
 import 'package:commy/src/widgets/confirm_sheet.dart';

@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:commy/gen/strings.g.dart';
-import 'package:commy/src/state/service_endpoint.dart';
 import 'package:commy/src/state/settings_controller.dart';
 import 'package:commy_domain/commy_domain.dart';
 import 'package:commy_ui/commy_ui.dart';

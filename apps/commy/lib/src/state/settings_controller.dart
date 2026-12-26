@@ -4,7 +4,6 @@ import 'package:commy/src/di/infrastructure_providers.dart';
 import 'package:commy/src/di/repository_providers.dart';
 import 'package:commy/src/i18n/device_locale.dart';
 import 'package:commy/src/state/library_providers.dart';
-import 'package:commy/src/state/service_endpoint.dart';
 import 'package:commy/src/state/settings_editor.dart';
 import 'package:commy_domain/commy_domain.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -216,7 +215,12 @@ class SettingsController extends Notifier<CommyFailure?> {
 
   /// How often rule sets on disk are fetched again, in days; 0 turns it off.
   Future<void> setRuleSetUpdateDays(int days) async {
-    await _update((current) => current.copyWith(ruleSetUpdateDays: days));
+    if (!AppSettings.ruleSetUpdateChoices.contains(days)) return;
+    await _update(
+      (current) => current.copyWith(
+        ruleSetUpdateDays: current.isRuleSetSourceEnabled ? days : 0,
+      ),
+    );
   }
 
   /// Changes how the servers inside each list are ordered.
@@ -281,8 +285,18 @@ class SettingsController extends Notifier<CommyFailure?> {
   /// user who wants the request to be impossible rather than merely unused
   /// clears the field, and the buttons that would make it go away.
   Future<void> setRuleSetSource(String template) async {
+    final source = template.trim();
+    if (source.isNotEmpty &&
+        !AppSettings(ruleSetSource: source).isRuleSetSourceEnabled) {
+      return;
+    }
     await _update(
-      (current) => current.copyWith(ruleSetSource: template.trim()),
+      (current) => current.copyWith(
+        ruleSetSource: source,
+        ruleSetUpdateDays: source.isEmpty || !current.isRuleSetSourceEnabled
+            ? 0
+            : current.ruleSetUpdateDays,
+      ),
     );
   }
 

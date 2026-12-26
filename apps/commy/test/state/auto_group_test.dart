@@ -31,11 +31,15 @@ void main() {
   Future<void> start({
     required List<ProxyNode> nodes,
     bool autoSelect = false,
+    String? probe,
     SettingsRepository? editorStore,
   }) async {
     harness = CommyTestHarness(
       nodes: nodes,
-      settings: AppSettings.defaults.copyWith(autoSelect: autoSelect),
+      settings: AppSettings.defaults.copyWith(
+        autoSelect: autoSelect,
+        latencyProbeUrl: probe,
+      ),
     );
     container = ProviderContainer(
       overrides: [
@@ -127,6 +131,21 @@ void main() {
       expect(document, contains('"type":"urltest"'));
       expect(document, contains('"default":"auto"'));
     });
+
+    for (final probe in ['', 'https://probe.example/sub/secret']) {
+      test('Auto has no implicit probe when the target is "$probe"', () async {
+        await start(
+          nodes: [testNode(), testNode(id: 'node-2', name: 'Warsaw')],
+          autoSelect: true,
+          probe: probe,
+        );
+        final settings = (await harness.settingsRepository.read()).valueOrNull!;
+        final document = documentFor(settings);
+        expect(document, isNot(contains('"type":"urltest"')));
+        expect(document, isNot(contains('probe.example')));
+        expect(container.read(autoSelectedProvider), isFalse);
+      });
+    }
 
     test('leaves the group out while Auto is off', () async {
       await start(

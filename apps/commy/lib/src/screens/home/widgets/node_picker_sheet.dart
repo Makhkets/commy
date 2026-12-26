@@ -105,7 +105,9 @@ class _NodePickerSheetState extends ConsumerState<NodePickerSheet> {
             .any((node) => node.subscriptionId != scoped.first.subscriptionId);
     final shown = filter.apply(scoped, subscriptionNames: names);
     final hidden = filter.hiddenUnavailable(scoped);
-    final auto = offered && !filter.isSearching;
+    final auto = offered &&
+        !filter.isSearching &&
+        (settings?.isLatencyProbeEnabled ?? false);
     final canWiden = !widget.everyServer &&
         selected != null &&
         all.any((n) => n.subscriptionId != selected.subscriptionId);

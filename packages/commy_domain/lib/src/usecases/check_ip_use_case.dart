@@ -35,12 +35,12 @@ class CheckIpUseCase {
         return const Ok<IpCheckResult?, CommyFailure>(null);
       }
 
-      final endpoint = Uri.tryParse(appSettings.ipCheckUrl);
-      if (endpoint == null || !endpoint.hasScheme || endpoint.host.isEmpty) {
+      final endpoint = appSettings.ipCheckEndpoint;
+      if (endpoint == null) {
         // The value itself stays out of the message: it is user input, and a
         // failure code is what reaches the log (rule R3).
         return const Err<IpCheckResult?, CommyFailure>(
-          ConfigInvalidFailure('The IP check endpoint is not an absolute URL'),
+          ConfigInvalidFailure('The IP check requires a public HTTPS URL'),
         );
       }
 

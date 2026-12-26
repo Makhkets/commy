@@ -33,13 +33,13 @@ class CheckReachabilityUseCase {
         return Err<Duration?, CommyFailure>(settingsFailure);
       }
       final appSettings = settingsResult.valueOrNull ?? AppSettings.defaults;
-      if (!appSettings.isLatencyProbeEnabled) {
+      if (appSettings.latencyProbeUrl.isEmpty) {
         return const Err<Duration?, CommyFailure>(
           ConfigInvalidFailure('Latency probe URL is not configured'),
         );
       }
 
-      final probe = Uri.tryParse(appSettings.latencyProbeUrl);
+      final probe = appSettings.latencyEndpoint;
       if (probe == null) {
         return const Err<Duration?, CommyFailure>(
           ConfigInvalidFailure('Latency probe URL is not a valid URL'),

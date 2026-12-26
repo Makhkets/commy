@@ -285,7 +285,7 @@ class SelectedNodeIdController extends AsyncNotifier<String?> {
 
 /// Whether the core picks the server instead of the user.
 ///
-/// The same two conditions the configuration builder applies, asked of the
+/// The same conditions the configuration builder applies, asked of the
 /// same source: `SingBoxConfigBuilder.usesAutoGroup`. Screens must not invent
 /// their own version of this test — an app that shows Auto as the active
 /// choice while the document has no such group offers a choice the core
@@ -295,6 +295,7 @@ final autoSelectedProvider = Provider<bool>((ref) {
   final nodes = ref.watch(nodesProvider).value ?? const <ProxyNode>[];
   return SingBoxConfigBuilder.usesAutoGroup(
     autoSelect: settings?.autoSelect ?? false,
+    probe: settings?.latencyEndpoint,
     nodeCount: nodes.length,
   );
 });

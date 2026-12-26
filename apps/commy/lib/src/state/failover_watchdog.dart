@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:commy/src/di/infrastructure_providers.dart';
 import 'package:commy/src/state/library_providers.dart';
-import 'package:commy/src/state/service_endpoint.dart';
 import 'package:commy/src/state/tunnel_controller.dart';
 import 'package:commy_config/commy_config.dart';
 import 'package:commy_domain/commy_domain.dart';
@@ -85,7 +84,7 @@ class FailoverWatchdog {
       _ => null,
     };
     final nodeId = _ref.read(selectedNodeProvider)?.id;
-    final probe = ServiceEndpoint.latency.parse(settings.latencyProbeUrl);
+    final probe = settings.latencyEndpoint;
     if (since == null || nodeId == null || probe == null) return null;
     return (since: since, nodeId: nodeId, probe: probe);
   }

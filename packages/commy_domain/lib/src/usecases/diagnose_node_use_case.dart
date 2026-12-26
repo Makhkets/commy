@@ -1,4 +1,3 @@
-import 'package:commy_domain/src/entities/app_settings.dart';
 import 'package:commy_domain/src/entities/dns_settings.dart';
 import 'package:commy_domain/src/entities/protocol.dart';
 import 'package:commy_domain/src/entities/proxy_node.dart';
@@ -318,10 +317,8 @@ class DiagnoseNodeUseCase {
   }
 
   Future<_Through> _throughServer(ProxyNode node) async {
-    final appSettings =
-        (await settings.read()).valueOrNull ?? AppSettings.defaults;
-    final url = Uri.tryParse(appSettings.latencyProbeUrl);
-    if (!appSettings.isLatencyProbeEnabled || url == null) {
+    final url = (await settings.read()).valueOrNull?.latencyEndpoint;
+    if (url == null) {
       return const _Through(null, skipped: true);
     }
     final dns = (await routing.readDns()).valueOrNull ?? DnsSettings.defaults;
