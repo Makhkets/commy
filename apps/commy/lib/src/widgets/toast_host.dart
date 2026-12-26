@@ -181,7 +181,9 @@ class ToastHostState extends State<ToastHost>
 
   Widget _layer(BuildContext context, _ShownToast shown) {
     final spacing = context.spacing;
-    final inset = context.screenInset;
+    // Keep the outside controls (Back, Settings, Add) exposed, including
+    // their whole hit areas. The app bar has one gutter before each button.
+    final inset = CommySizes.iconButtonSize + spacing.s1;
 
     // `SafeArea` for the status bar and a notch; the padding under it is the
     // gap between the toast and whatever the system draws up there.

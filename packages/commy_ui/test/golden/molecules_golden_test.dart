@@ -149,6 +149,20 @@ void main() {
     ]),
   );
 
+  // 360 logical pixels, with an app bar control left clear on each side.
+  goldenTest(
+    'toast_large_action',
+    size: const Size(288, 390),
+    textScale: 2,
+    builder: (context) => Toast(
+      message: 'Правило удалено',
+      tone: CommyTone.connected,
+      icon: CommyIcons.success,
+      actionLabel: 'Восстановить',
+      onAction: () {},
+    ),
+  );
+
   // The action has keyboard focus: its ring is the full height of the
   // toast, because that is how tall its tap target is.
   goldenTest(

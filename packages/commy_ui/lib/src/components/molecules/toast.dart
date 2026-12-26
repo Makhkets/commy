@@ -43,16 +43,26 @@ class Toast extends StatelessWidget {
     final type = context.typography;
     final accent = tone.foreground(colors);
 
-    // `Align` first, and it is not decoration. A `SnackBar` hands its content
-    // a *tight* width, and a `ConstrainedBox` under a tight parent is obliged
-    // to obey the parent — so `toastMaxWidth` did nothing at all: the toast
-    // measured 738pt on a tablet and 1338pt on a desktop window, a banner
-    // across the whole screen with its action a thousand points from the eye.
-    // `Align` relaxes the width to loose, which is what lets the cap bite.
-    //
-    // The `SizedBox` then fills whatever is allowed, so a phone is unchanged
-    // — 328pt of a 390pt window, exactly as before — and only a window wider
-    // than the cap sees a difference.
+    final content = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        if (icon != null) ...<Widget>[
+          Icon(icon, size: CommySizes.iconControl, color: accent),
+          SizedBox(width: spacing.s3),
+        ],
+        Flexible(
+          child: Padding(
+            padding: EdgeInsets.symmetric(vertical: spacing.s3),
+            child: Text(
+              message,
+              style: type.body.copyWith(color: colors.textPrimary),
+            ),
+          ),
+        ),
+      ],
+    );
+    // Relax the tight constraints from the host so the cap still works
+    // on tablets. Both of the outer app bar controls remain tappable.
     return Align(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: CommySizes.toastMaxWidth),
@@ -75,32 +85,21 @@ class Toast extends StatelessWidget {
             // height as its tap target. A one-line toast is 48 tall instead
             // of 46, and the action is 48 instead of the 22 of its word.
             padding: EdgeInsets.symmetric(horizontal: spacing.s4),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                if (icon != null) ...<Widget>[
-                  Icon(icon, size: CommySizes.iconControl, color: accent),
-                  SizedBox(width: spacing.s3),
-                ],
-                Flexible(
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(vertical: spacing.s3),
-                    child: Text(
-                      message,
-                      style: type.body.copyWith(color: colors.textPrimary),
-                    ),
+            child: actionLabel == null
+                ? content
+                : OverflowBar(
+                    spacing: spacing.s4,
+                    alignment: MainAxisAlignment.start,
+                    overflowAlignment: OverflowBarAlignment.end,
+                    children: <Widget>[
+                      content,
+                      CommyInlineAction(
+                        label: actionLabel!,
+                        onPressed: onAction,
+                        color: accent,
+                      ),
+                    ],
                   ),
-                ),
-                if (actionLabel != null) ...<Widget>[
-                  SizedBox(width: spacing.s4),
-                  CommyInlineAction(
-                    label: actionLabel!,
-                    onPressed: onAction,
-                    color: accent,
-                  ),
-                ],
-              ],
-            ),
           ),
         ),
       ),

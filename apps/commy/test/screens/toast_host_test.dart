@@ -106,6 +106,51 @@ void main() {
     });
   }
 
+  for (final width in [320.0, 360.0, 390.0]) {
+    testWidgets('a toast leaves both outer app bar controls free at $width',
+        (tester) async {
+      final phone = await pumpPhone(tester, size: Size(width, 800));
+      show(phone.context, t.route.configUnchanged);
+      await tester.pumpAndSettle();
+      final rect = surface(tester);
+      final gutter = CommySizes.iconButtonSize + CommySpacing.standard.s1;
+      expect(rect.left, greaterThanOrEqualTo(gutter));
+      expect(rect.right, lessThanOrEqualTo(width - gutter));
+      const y = statusBar + CommySizes.appBarHeight / 2;
+      await tester.tapAt(Offset(gutter / 2, y));
+      await tester.tapAt(Offset(width - gutter / 2, y));
+      expect(phone.taps, hasLength(2));
+      await tester.tapAt(rect.center);
+      expect(phone.taps, hasLength(2));
+    });
+  }
+
+  testWidgets('large action stays readable at the side of the back button',
+      (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final phone = await pumpPhone(tester, size: const Size(320, 740));
+    var opened = 0;
+    show(
+      phone.context,
+      t.route.configUnchanged,
+      actionLabel: t.error.openLogs,
+      onAction: () => opened++,
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final rect = surface(tester);
+    final message = tester.getRect(find.text(t.route.configUnchanged));
+    final button = tester.getRect(find.text(t.error.openLogs));
+    expect(rect.contains(button.center), isTrue);
+    expect(button.top, greaterThanOrEqualTo(message.bottom));
+    expect(rect.bottom, lessThan(740));
+    await tester.tap(find.text(t.error.openLogs));
+    await tester.pumpAndSettle();
+    expect(opened, 1);
+    expect(phone.taps, isEmpty);
+  });
+
   testWidgets('is capped and centred on a wide window', (tester) async {
     final desktop = await pumpPhone(tester, size: const Size(1280, 800));
 
