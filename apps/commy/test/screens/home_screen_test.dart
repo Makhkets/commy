@@ -1200,6 +1200,17 @@ void main() {
       ];
     }
 
+    testWidgets('search recognizes the localized manual group label',
+        (tester) async {
+      await pumpThree(tester);
+      await tester.enterText(
+        find.byType(EditableText),
+        '${Translations().home.manualGroup} berlin',
+      );
+      await settle(tester);
+      expect(serverNames(tester), ['Berlin 02']);
+    });
+
     testWidgets('the compact route keeps the Android block visible in search',
         (tester) async {
       await pumpThree(

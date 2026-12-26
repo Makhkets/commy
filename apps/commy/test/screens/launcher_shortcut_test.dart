@@ -1,3 +1,4 @@
+import 'package:commy/gen/strings.g.dart';
 import 'package:commy/src/screens/home/home_screen.dart';
 import 'package:commy/src/screens/home/widgets/node_picker_sheet.dart';
 import 'package:commy/src/screens/import/paste_sheet.dart';
@@ -38,6 +39,7 @@ void main() {
     WidgetTester tester, {
     String? clipboard,
     List<ProxyNode>? nodes,
+    List<Subscription> subscriptions = const [],
   }) async {
     tester.view
       ..physicalSize = const Size(420, 1600)
@@ -45,6 +47,7 @@ void main() {
     addTearDown(tester.view.reset);
     final harness = CommyTestHarness(
       nodes: nodes ?? <ProxyNode>[testNode()],
+      subscriptions: subscriptions,
       clipboard: clipboard,
     );
     addTearDown(harness.dispose);
@@ -125,6 +128,37 @@ void main() {
     await tester.pumpAndSettle();
     expect(picker, findsNothing);
     expect(harness.settingsRepository.selectedNodeId, selected);
+  });
+
+  testWidgets('a mixed picker labels identical names and searches their group',
+      (tester) async {
+    await pumpHome(
+      tester,
+      nodes: [
+        testNode(id: 'a', name: 'Oslo', subscriptionId: 'first'),
+        testNode(id: 'b', name: 'Oslo', subscriptionId: 'second'),
+        testNode(id: 'c', name: 'Oslo'),
+      ],
+      subscriptions: [
+        testSubscription(id: 'first', name: 'Panel East'),
+        testSubscription(id: 'second', name: 'Panel West'),
+      ],
+    );
+    raise(tester, SystemIntentKind.servers);
+    await tester.pumpAndSettle();
+    final manual = Translations().home.manualGroup;
+    Finder inside(Finder target) =>
+        find.descendant(of: find.byType(NodePickerSheet), matching: target);
+    expect(inside(find.text('Oslo')), findsNWidgets(3));
+    for (final group in ['Panel East', 'Panel West', manual]) {
+      expect(inside(find.text(group)), findsOneWidget);
+    }
+    for (final group in ['Panel West', manual]) {
+      await tester.enterText(inside(find.byType(EditableText)), '$group oslo');
+      await settle(tester);
+      expect(inside(find.text('Oslo')), findsOneWidget);
+      expect(inside(find.text(group)), findsOneWidget);
+    }
   });
 
   testWidgets(

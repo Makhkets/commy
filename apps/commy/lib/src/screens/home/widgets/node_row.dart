@@ -27,6 +27,7 @@ class NodeRow extends ConsumerWidget {
   const NodeRow({
     required this.node,
     required this.isActive,
+    this.groupName,
     this.onChosen,
     super.key,
   });
@@ -43,6 +44,9 @@ class NodeRow extends ConsumerWidget {
   /// Whether this is the chosen server.
   final bool isActive;
 
+  /// The subscription or manual group when this row has no group header.
+  final String? groupName;
+
   /// Called once a tap has chosen this server, after the switch is under way.
   ///
   /// The picker sheet closes itself with it. The list leaves it `null`: there
@@ -58,6 +62,7 @@ class NodeRow extends ConsumerWidget {
     final status = ref.watch(tunnelStatusProvider);
     return NodeTile(
       name: label.text,
+      groupName: groupName,
       descriptors: NodeDescriptors.of(node),
       latency: node.latency,
       countryCode: label.countryCode,

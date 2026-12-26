@@ -31,6 +31,33 @@ void main() {
     );
   }
 
+  testWidgets('the source stays separate from the protocol on narrow rows',
+      (tester) async {
+    const group = 'An unusually long subscription name repeated at the end';
+    await pumpCommy(
+      tester,
+      size: const Size(300, 240),
+      child: const NodeTile(
+        name: 'Oslo',
+        groupName: group,
+        descriptors: [NodeTag('VLESS'), NodeTag('Reality')],
+        latency: Duration(milliseconds: 125),
+      ),
+    );
+    final source = tester.widget<Text>(find.text(group));
+    expect(source.maxLines, 1);
+    expect(source.overflow, TextOverflow.ellipsis);
+    expect(
+      tester.getTopLeft(find.text(group)).dy,
+      greaterThan(tester.getTopLeft(find.byType(NodeTagLine)).dy),
+    );
+    expect(
+      tester.widget<NodeTile>(find.byType(NodeTile)).descriptorLine,
+      'VLESS, Reality',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('an unreachable server gets a grey flag and a grey name',
       (tester) async {
     await pumpTile(tester, reachable: false);

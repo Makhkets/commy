@@ -15,6 +15,7 @@ class NodeTile extends StatelessWidget {
   const NodeTile({
     required this.name,
     this.descriptors = const <NodeTag>[],
+    this.groupName,
     this.latency,
     this.countryCode,
     this.isActive = false,
@@ -55,6 +56,9 @@ class NodeTile extends StatelessWidget {
   /// on one yet, without a hue. Either way the text arrives finished — this
   /// widget draws it and translates nothing.
   final List<NodeTag> descriptors;
+
+  /// Optional source line for a list mixing servers from multiple groups.
+  final String? groupName;
 
   /// Last measured round trip, or `null` when the node was never probed.
   final Duration? latency;
@@ -201,6 +205,15 @@ class NodeTile extends StatelessWidget {
                                   tags: descriptors,
                                   muted: !isReachable,
                                   mutedColor: metaColor,
+                                ),
+                              if (groupName case final group?)
+                                Text(
+                                  group,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: type.footnote.copyWith(
+                                    color: metaColor,
+                                  ),
                                 ),
                             ],
                           ),

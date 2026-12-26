@@ -613,7 +613,10 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
     for (final node in nodes) {
       (byOwner[node.subscriptionId] ??= []).add(node);
     }
-    final manual = filter.apply(byOwner[null] ?? const <ProxyNode>[]);
+    final manual = filter.apply(
+      byOwner[null] ?? const <ProxyNode>[],
+      subscriptionName: t.home.manualGroup,
+    );
     final hidden = filter.hiddenUnavailable(nodes);
     final showAuto = hasChoice && !filter.isSearching;
     final autoInside = subscriptions.length == 1 && byOwner[null] == null;

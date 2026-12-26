@@ -93,7 +93,16 @@ class _NodePickerSheetState extends ConsumerState<NodePickerSheet> {
     );
     final subscriptions =
         ref.watch(subscriptionsProvider).value ?? const <Subscription>[];
-    final names = {for (final sub in subscriptions) sub.id: sub.name};
+    final names = <String?, String>{
+      null: t.home.manualGroup,
+      for (final sub in subscriptions) sub.id: sub.name,
+    };
+    // Keep ownership visible after filtering down to a single match. Two
+    // providers may use exactly the same server names and protocols.
+    final mixed = anchor == null &&
+        scoped.isNotEmpty &&
+        scoped
+            .any((node) => node.subscriptionId != scoped.first.subscriptionId);
     final shown = filter.apply(scoped, subscriptionNames: names);
     final hidden = filter.hiddenUnavailable(scoped);
     final auto = offered && !filter.isSearching;
@@ -127,9 +136,7 @@ class _NodePickerSheetState extends ConsumerState<NodePickerSheet> {
             child: Text(
               anchor == null
                   ? t.home.selectNode
-                  : anchor.subscriptionId == null
-                      ? t.home.manualGroup
-                      : names[anchor.subscriptionId] ?? t.home.selectNode,
+                  : names[anchor.subscriptionId] ?? t.home.selectNode,
               style: context.typography.title2.copyWith(
                 color: colors.textPrimary,
               ),
@@ -189,6 +196,7 @@ class _NodePickerSheetState extends ConsumerState<NodePickerSheet> {
               final node = shown[auto ? index - 1 : index];
               return NodeRow(
                 node: node,
+                groupName: mixed ? names[node.subscriptionId] : null,
                 isActive: node.id == activeId,
                 onChosen: chosen(nodeId: node.id),
               );

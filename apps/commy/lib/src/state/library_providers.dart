@@ -201,7 +201,7 @@ class NodeFilter {
   List<ProxyNode> apply(
     List<ProxyNode> nodes, {
     String? subscriptionName,
-    Map<String, String> subscriptionNames = const {},
+    Map<String?, String> subscriptionNames = const {},
   }) {
     final terms = _terms;
     return sort.apply(<ProxyNode>[
