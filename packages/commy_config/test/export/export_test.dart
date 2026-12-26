@@ -132,6 +132,83 @@ void main() {
       },
     });
 
+    test('a snapshot keeps no mutable aliases or credentials', () {
+      final hosts = <String>['gateway.example'];
+      final parameters = <String, Object?>{
+        'headers': <String, Object?>{'Host': hosts},
+        'url': 'https://login:pw@service.example:9443/test?session=hidden',
+        'password': 'secret-value',
+      };
+      final raw = CoreConfig(parameters);
+      final snapshot = ConfigRedactor.snapshot(raw);
+      expect(raw.encode(), contains('secret-value'));
+      expect(raw.encode(), contains('login:pw'));
+      hosts[0] = 'other.example';
+      parameters['password'] = 'another-value';
+      expect(snapshot.encode(), contains('gateway.example'));
+      expect(snapshot.encode(), contains('https://service.example:9443'));
+      expect(snapshot.encode(), isNot(contains('other.example')));
+      expect(snapshot.encode(), isNot(contains('secret-value')));
+      expect(snapshot.encode(), isNot(contains('another-value')));
+      expect(snapshot.encode(), isNot(contains('login:pw')));
+      expect(snapshot.encode(), isNot(contains('hidden')));
+      expect(ConfigRedactor.snapshot(snapshot).document, snapshot.document);
+      expect(jsonDecode(ConfigRedactor.export(snapshot)), snapshot.document);
+    });
+
+    test('an invalid probe is redacted without throwing', () {
+      for (final url in ['https://[secret', '//secret', 'file:///secret']) {
+        final data = CoreConfig(<String, Object?>{'url': url});
+        final snapshot = ConfigRedactor.snapshot(data);
+        expect(snapshot.document['url'], Redact.placeholder);
+      }
+    });
+
+    test('covers every credential spelling accepted by a node', () {
+      for (final key in ProxyNode.secretParamKeys) {
+        final sample = CoreConfig(<String, Object?>{
+          key.toUpperCase(): 'credential',
+        });
+        expect(
+          ConfigRedactor.export(sample),
+          isNot(contains('credential')),
+          reason: key,
+        );
+      }
+    });
+
+    test('keeps queries and URL paths out of diagnostics', () {
+      const probe = CoreConfig(<String, Object?>{
+        'url': 'https://probe.test/secret-path#secret-fragment',
+        'transport': <String, Object?>{'path': '/stream?key=secret-query'},
+        'download': <String, Object?>{'path': '/mirror#secret-fragment'},
+        'dns': <String, Object?>{'path': '/dns-query'},
+      });
+      final text = ConfigRedactor.export(probe);
+      expect(text, isNot(contains('secret-')));
+      expect(text, contains('https://probe.test'));
+      expect(text, contains('/stream'));
+      expect(text, contains('/dns-query'));
+      expect(probe.encode(), contains('secret-query'));
+    });
+
+    test('server masking covers TLS names, headers and the probe host', () {
+      const sample = CoreConfig(<String, Object?>{
+        'server': 'gateway.example',
+        'url': 'https://probe.example/check',
+        'tls': <String, Object?>{'server_name': 'sni.example'},
+        'transport': <String, Object?>{
+          'host': <String>['transport.example'],
+          'headers': <String, Object?>{'Host': 'cdn.example'},
+        },
+      });
+      expect(ConfigRedactor.export(sample), contains('sni.example'));
+      expect(
+        ConfigRedactor.export(sample, hideServers: true),
+        isNot(contains('.example')),
+      );
+    });
+
     test('blanks every credential by default', () {
       final exported = ConfigRedactor.export(config);
 

@@ -34,6 +34,11 @@ matching the tag out of this file and uses it as the release notes.
 
 ### Fixed
 
+- Diagnostics now shows the configuration actually submitted at start or reload.
+  Changing settings during a request no longer rewrites the accepted or refused
+  snapshot. Only redacted copies enter diagnostic state, with probe URL paths,
+  transport query strings and credential aliases removed.
+
 - A proxy check uses the requested URL through the selected live server.
   Editing the target clears old results and preserves a manual session when
   the change does not affect its configuration.

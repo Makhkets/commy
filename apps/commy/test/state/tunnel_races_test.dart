@@ -82,6 +82,91 @@ void main() {
     );
   }
 
+  group('diagnostic snapshots', () {
+    const first = AppSettings(allowLan: true, mixedPort: 8088);
+    const second = AppSettings(allowLan: true, mixedPort: 8899);
+
+    test('a later edit cannot rewrite a submitted start', () async {
+      await start();
+      await harness.settingsRepository.write(first);
+      await pumpEventQueue();
+      harness.core.holdStarts();
+      final pending = tunnel().connect();
+      await waitFor(() => harness.core.startCalls == 1);
+      await harness.settingsRepository.write(second);
+      await pumpEventQueue();
+      harness.core.releaseStarts();
+      await pending;
+      final preview = container.read(tunnelControllerProvider).lastConfig!;
+      expect(preview.encode(), contains('8088'));
+      expect(preview.encode(), isNot(contains('8899')));
+      expect(
+        ConfigRedactor.export(preview),
+        ConfigRedactor.export(harness.core.lastConfig!),
+      );
+    });
+
+    test('a refused reload keeps the submitted port and the working copy',
+        () async {
+      await start();
+      await connected();
+      final working = container.read(tunnelControllerProvider).lastConfig;
+      await harness.settingsRepository.write(first);
+      await pumpEventQueue();
+      harness.core
+        ..holdReloads()
+        ..rejectNextReload = true;
+      final pending = tunnel().reload();
+      await waitFor(() => harness.core.reloadCalls == 1);
+      await harness.settingsRepository.write(second);
+      await pumpEventQueue();
+      harness.core.releaseReloads();
+      expect(await pending, isFalse);
+      final state = container.read(tunnelControllerProvider);
+      expect(state.lastConfig, same(working));
+      expect(state.rejectedConfig!.encode(), contains('8088'));
+      expect(state.rejectedConfig!.encode(), isNot(contains('8899')));
+      expect(
+        state.rejectedConfig!.encode(),
+        isNot(contains(testNode().params['uuid'])),
+      );
+    });
+
+    test('an accepted reload records the document before the next edit',
+        () async {
+      await start();
+      await connected();
+      await harness.settingsRepository.write(first);
+      await pumpEventQueue();
+      harness.core.holdReloads();
+      final pending = tunnel().reload();
+      await waitFor(() => harness.core.reloadCalls == 1);
+      await harness.settingsRepository.write(second);
+      await pumpEventQueue();
+      harness.core.releaseReloads();
+      expect(await pending, isTrue);
+      final state = container.read(tunnelControllerProvider);
+      expect(state.rejectedConfig, isNull);
+      expect(state.lastConfig!.encode(), contains('8088'));
+      expect(state.lastConfig!.encode(), isNot(contains('8899')));
+      expect(
+        state.lastConfig!.document,
+        ConfigRedactor.snapshot(harness.core.lastConfig!).document,
+      );
+    });
+
+    test('only the core receives the unredacted document', () async {
+      await start();
+      await connected();
+      final sent = harness.core.lastConfig!;
+      final kept = container.read(tunnelControllerProvider).lastConfig!;
+      final uuid = testNode().params['uuid']!;
+      expect(sent.encode(), contains(uuid));
+      expect(kept.encode(), isNot(contains(uuid)));
+      expect(kept.encode(), contains(Redact.placeholder));
+    });
+  });
+
   test('dismissal applies only to the current native failure', () async {
     await start();
     await connected();

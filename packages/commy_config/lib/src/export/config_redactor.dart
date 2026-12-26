@@ -11,28 +11,23 @@ import 'package:commy_domain/commy_domain.dart';
 /// issues — so redaction is the default and the raw form takes an explicit
 /// argument.
 abstract final class ConfigRedactor {
-  /// Keys whose value is a credential, in the spelling the core uses.
-  ///
-  /// A superset of `ProxyNode.secretParamKeys`: the configuration writes
-  /// `private_key` and `short_id` where a link writes `privateKey` and `sid`,
-  /// and it adds the Clash API `secret`, which no link has.
+  /// Node credentials with the extra fields introduced by the core.
   static const Set<String> secretKeys = <String>{
-    'auth',
-    'auth_str',
-    'password',
+    ...ProxyNode.secretParamKeys,
     'plugin_opts',
-    'pre_shared_key',
-    'private_key',
-    'psk',
-    'secret',
-    'short_id',
-    'token',
     'username',
-    'uuid',
   };
 
-  /// Keys that name the user's own server.
-  static const Set<String> serverKeys = <String>{'server', 'address'};
+  /// Addresses can also appear in TLS options and transport settings.
+  static const Set<String> serverKeys = <String>{
+    'address',
+    'host',
+    'server',
+    'server_name',
+    'sni',
+  };
+
+  static final _pathSuffix = RegExp('[?#]');
 
   /// The key request headers sit under, in every transport that has them.
   static const String headersKey = 'headers';
@@ -45,6 +40,11 @@ abstract final class ConfigRedactor {
   /// list of secret header names to match against, so the list is of the
   /// harmless ones.
   static const Set<String> plainHeaders = <String>{'host', 'user-agent'};
+
+  /// Takes a detached, redacted copy for diagnostics. Never submit the
+  /// returned document to the core.
+  static CoreConfig snapshot(CoreConfig config) =>
+      CoreConfig(_redactMap(config.document, hideServers: false));
 
   /// Renders [config] as pretty JSON with every credential blanked.
   ///
@@ -64,11 +64,7 @@ abstract final class ConfigRedactor {
   /// Walks [value], blanking anything credential-like.
   static Object? redactValue(Object? value, {bool hideServers = false}) {
     if (value is Map<String, Object?>) {
-      final result = <String, Object?>{};
-      for (final entry in value.entries) {
-        result[entry.key] = _redactEntry(entry, hideServers: hideServers);
-      }
-      return result;
+      return _redactMap(value, hideServers: hideServers);
     }
     if (value is List<Object?>) {
       return <Object?>[
@@ -77,6 +73,15 @@ abstract final class ConfigRedactor {
     }
     return value;
   }
+
+  static Map<String, Object?> _redactMap(
+    Map<String, Object?> document, {
+    required bool hideServers,
+  }) =>
+      <String, Object?>{
+        for (final entry in document.entries)
+          entry.key: _redactEntry(entry, hideServers: hideServers),
+      };
 
   static Object? _redactEntry(
     MapEntry<String, Object?> entry, {
@@ -90,15 +95,42 @@ abstract final class ConfigRedactor {
     if (key == headersKey && value is Map<String, Object?>) {
       return <String, Object?>{
         for (final header in value.entries)
-          header.key: plainHeaders.contains(header.key.toLowerCase())
-              ? header.value
-              : _blank(header.value),
+          header.key: _redactHeader(header, hideServers: hideServers),
       };
+    }
+    if (key == 'url' && value is String) {
+      if (hideServers) return Redact.serverPlaceholder;
+      // A custom probe may have a token in the path, query or user info.
+      final uri = Uri.tryParse(value);
+      if (uri == null ||
+          !uri.hasAuthority ||
+          uri.host.isEmpty ||
+          (uri.scheme != 'http' && uri.scheme != 'https')) {
+        return Redact.placeholder;
+      }
+      return '${uri.origin}/${Redact.placeholder}';
+    }
+    if (key == 'path' && value is String) {
+      // Transport and DoH paths can carry an arbitrary query string.
+      final delimiter = value.indexOf(_pathSuffix);
+      if (delimiter >= 0) {
+        return '${value.substring(0, delimiter + 1)}${Redact.placeholder}';
+      }
     }
     if (hideServers && serverKeys.contains(key)) {
       return _replaceServer(entry.value);
     }
     return redactValue(entry.value, hideServers: hideServers);
+  }
+
+  static Object? _redactHeader(
+    MapEntry<String, Object?> header, {
+    required bool hideServers,
+  }) {
+    final name = header.key.toLowerCase();
+    if (!plainHeaders.contains(name)) return _blank(header.value);
+    if (hideServers && name == 'host') return _replaceServer(header.value);
+    return redactValue(header.value, hideServers: hideServers);
   }
 
   static Object? _blank(Object? value) {

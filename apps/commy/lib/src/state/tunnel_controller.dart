@@ -614,11 +614,8 @@ class TunnelActionState {
   /// new foreground check or a change to an untested server.
   final TunnelNotice? lastCheck;
 
-  /// The configuration handed to the core on the last successful start.
-  ///
-  /// Kept so the diagnostics screen can answer "what did you actually send",
-  /// which is principle 3 of docs/00-vision.md. Rule R2: it is held in memory
-  /// only and redacted before it reaches the screen.
+  /// Redacted copy of the exact document the last start or reload used.
+  /// Credentials are removed before the document reaches provider state.
   final CoreConfig? lastConfig;
 
   /// The configuration the core refused, when that is what [failure] is.
@@ -631,7 +628,7 @@ class TunnelActionState {
   /// the tunnel running on the previous document, which that field goes on
   /// describing. Null when the builder refused before the core saw anything:
   /// there was no document, and the failure's own detail is all there is.
-  /// Rule R2, as for [lastConfig]: memory only, redacted before the screen.
+  /// As for [lastConfig], only the redacted copy reaches this state.
   final CoreConfig? rejectedConfig;
 
   /// Whether [failure] is a connect or a reload whose document was refused,
@@ -896,7 +893,11 @@ class TunnelController extends Notifier<TunnelActionState> {
         return true;
       }
       attempt.submittedId = target;
-      final result = await ref.read(connectUseCaseProvider)(nodeId: target);
+      CoreConfig? snapshot;
+      final result = await ref.read(connectUseCaseProvider)(
+        nodeId: target,
+        onPrepared: (config) => snapshot = ConfigRedactor.snapshot(config),
+      );
       if (attempt.cancelled) {
         // Called off while the core was starting. A stop that reached the
         // service wound the start down; one that arrived before the service
@@ -921,7 +922,7 @@ class TunnelController extends Notifier<TunnelActionState> {
         state = state.copyWith(
           isBusy: false,
           failure: failure,
-          rejectedConfig: _rejected(failure, target),
+          rejectedConfig: failure is ConfigInvalidFailure ? snapshot : null,
           configRefused: failure is ConfigInvalidFailure,
         );
         return true;
@@ -931,8 +932,7 @@ class TunnelController extends Notifier<TunnelActionState> {
         state = state.copyWith(isBusy: _stopping);
       } else {
         _start = null;
-        state =
-            state.copyWith(isBusy: false, lastConfig: _buildPreview(target));
+        state = state.copyWith(isBusy: false, lastConfig: snapshot);
         if (attempt.reloadAfterStart) await reload();
       }
       return true;
@@ -1194,7 +1194,11 @@ class TunnelController extends Notifier<TunnelActionState> {
       ..info('reload requested', tag: _tag);
 
     await _loadConfigInputs();
-    final result = await ref.read(reloadUseCaseProvider)(nodeId: nodeId);
+    CoreConfig? snapshot;
+    final result = await ref.read(reloadUseCaseProvider)(
+      nodeId: nodeId,
+      onPrepared: (config) => snapshot = ConfigRedactor.snapshot(config),
+    );
     final failure = result.failureOrNull;
     if (failure != null) {
       logger.error('reload failed: $failure', tag: _tag);
@@ -1209,7 +1213,7 @@ class TunnelController extends Notifier<TunnelActionState> {
       state = state.copyWith(
         isBusy: false,
         failure: failure,
-        rejectedConfig: _rejected(failure, nodeId),
+        rejectedConfig: failure is ConfigInvalidFailure ? snapshot : null,
         configRefused: failure is ConfigInvalidFailure,
       );
       return false;
@@ -1217,7 +1221,7 @@ class TunnelController extends Notifier<TunnelActionState> {
     _invalidateCheck();
     state = state.copyWith(
       isBusy: false,
-      lastConfig: _buildPreview(nodeId),
+      lastConfig: snapshot,
       notice: const TunnelNotice(TunnelNoticeKind.reloaded),
     );
     if (_reloadAgain) {
@@ -1561,39 +1565,6 @@ class TunnelController extends Notifier<TunnelActionState> {
 
   /// How long a connect waits for [_loadConfigInputs] before building anyway.
   static const Duration _configInputsTimeout = Duration(seconds: 5);
-
-  /// Rebuilds the configuration that was just sent, for the diagnostics tab.
-  ///
-  /// Cheap, deterministic and read-only: it asks the same generator with the
-  /// same inputs rather than keeping a second copy of the document alive.
-  CoreConfig? _buildPreview(String nodeId) {
-    final node = _nodeById(nodeId);
-    if (node == null) {
-      return null;
-    }
-    final settings = ref.read(settingsProvider).value ?? AppSettings.defaults;
-    final routing =
-        ref.read(routingPolicyProvider).value ?? RoutingPolicy.defaults;
-    final dns = ref.read(dnsSettingsProvider).value ?? DnsSettings.defaults;
-    final platform = ref.read(configPlatformProvider);
-    final built = ref.read(configGeneratorProvider).build(
-          node: node,
-          routing: routing,
-          dns: dns,
-          settings: settings,
-          includeClashApi: platform.allowsClashApi,
-        );
-    return built.valueOrNull;
-  }
-
-  /// The document behind a refusal, for the config tab.
-  ///
-  /// Only for [ConfigInvalidFailure], the one failure whose way out is "show
-  /// the config". Built again from the same inputs, as [_buildPreview] does
-  /// for a success; null when it was the builder that refused, since then no
-  /// document ever existed.
-  CoreConfig? _rejected(CommyFailure failure, String nodeId) =>
-      failure is ConfigInvalidFailure ? _buildPreview(nodeId) : null;
 
   /// One line naming the server a connect is about to use.
   ///
