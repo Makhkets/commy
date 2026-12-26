@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:commy/src/state/library_providers.dart';
+import 'package:commy/src/state/rule_set_controller.dart';
 import 'package:commy/src/state/rule_set_scheduler.dart';
 import 'package:commy/src/state/subscription_scheduler.dart';
 import 'package:commy_config/commy_config.dart';
@@ -50,6 +53,81 @@ void main() {
     await harness.dispose();
   });
 
+  test('a pending settings read cannot fall back to the default mirror',
+      () async {
+    harness = CommyTestHarness(settings: const AppSettings(ruleSetSource: ''));
+    container = ProviderContainer(
+      overrides: harness.overrides(
+        extra: [
+          settingsProvider
+              .overrideWith((ref) => const Stream<AppSettings>.empty()),
+        ],
+      ),
+    );
+    final controller = container.read(ruleSetControllerProvider.notifier);
+    expect(await controller.download(ads), isFalse);
+    expect(harness.ruleSetRepository.requests, isEmpty);
+  });
+
+  test('while updating one list a deletion cannot release the download lock',
+      () async {
+    await start(onDisk: [stored(ads)]);
+    final gate = Completer<void>();
+    harness.ruleSetRepository.pendingDownload = gate.future;
+    final controller = container.read(ruleSetControllerProvider.notifier);
+    final updating = controller.download(ads);
+    await controller.delete(ads);
+    final remainedBusy = container.read(ruleSetControllerProvider).isBusy;
+    final files = harness.ruleSetRepository.sets;
+    gate.complete();
+    await updating;
+    expect(remainedBusy, isTrue);
+    expect(files, hasLength(1));
+  });
+
+  for (final change in ['interval', 'mirror', 'rules', 'file']) {
+    test('a change to the $change before the next request cancels it',
+        () async {
+      final scheduler = await start(
+        onDisk: [stored(ads), stored('geosite-ru')],
+        policy: const RoutingPolicy(
+          blockAds: true,
+          rules: [
+            RoutingRule(
+              id: 'r',
+              matcher: 'geosite:ru',
+              action: RuleAction.direct,
+            ),
+          ],
+        ),
+      );
+      final gate = Completer<void>();
+      final store = harness.ruleSetRepository..pendingDownload = gate.future;
+      final sweep = scheduler.sweep();
+      await pumpEventQueue();
+      expect(store.requests, hasLength(1));
+      switch (change) {
+        case 'interval':
+          await harness.settingsRepository.write(AppSettings.defaults);
+        case 'mirror':
+          await harness.settingsRepository.write(
+            const AppSettings(
+              ruleSetSource: 'https://mirror.example/{tag}.srs',
+              ruleSetUpdateDays: 7,
+            ),
+          );
+        case 'rules':
+          await harness.routingRepository.write(RoutingPolicy.defaults);
+        case 'file':
+          await store.delete('geosite-ru');
+      }
+      await pumpEventQueue();
+      gate.complete();
+      await sweep;
+      expect(store.requests, hasLength(1));
+    });
+  }
+
   test('off by default: nothing is fetched, however old the file', () async {
     final scheduler = await start(
       settings: AppSettings.defaults,
@@ -81,7 +159,8 @@ void main() {
     expect(harness.ruleSetRepository.requests, isEmpty);
   });
 
-  test('a rule set the rules need but the phone never downloaded is not '
+  test(
+      'a rule set the rules need but the phone never downloaded is not '
       'fetched for the first time', () async {
     final scheduler = await start();
 

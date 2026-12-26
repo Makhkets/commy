@@ -44,6 +44,12 @@ abstract interface class CoreClient {
   /// and [start]. Returns false when that snapshot has already expired.
   Future<bool> closeConnection({required String id, required DateTime start});
 
+  /// Parses the staged local list for [tag], without starting a tunnel.
+  ///
+  /// The platform derives the private file name. No configuration or bytes
+  /// from the mirror are interpreted as channel commands.
+  Future<bool> checkRuleSet(String tag);
+
   /// Outbound groups the running core knows about.
   Future<List<ProxyGroup>> proxies();
 

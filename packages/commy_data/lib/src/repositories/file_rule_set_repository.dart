@@ -7,6 +7,8 @@ import 'package:commy_domain/commy_domain.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+typedef _FileSnapshot = Result<List<RuleSet>, CommyFailure>;
+
 /// Rule sets as files in a directory the core can read.
 ///
 /// A directory, not a table. The core loads these itself, by path, out of
@@ -15,16 +17,20 @@ import 'package:path_provider/path_provider.dart';
 /// read off the file system for the same reason.
 ///
 /// This is exception **E-2**, and the whole of it is [download]. Nothing else
-/// here touches the network, and [download] is only ever called from a button.
+/// here touches the network. The button and the opt-in scheduler share it.
 class FileRuleSetRepository implements RuleSetRepository {
   /// Creates the repository.
   ///
+  /// [checkRuleSet] asks the platform to parse the private staging file for
+  /// a tag without changing the running tunnel.
   /// [directoryOverride] exists for tests, which hand in a temporary
   /// directory rather than asking the platform for one.
   FileRuleSetRepository({
     required CommyHttpClient client,
+    required Future<bool> Function(String) checkRuleSet,
     Directory? directoryOverride,
   })  : _client = client,
+        _checkRuleSet = checkRuleSet,
         _directoryOverride = directoryOverride;
 
   /// Directory name inside the application support directory.
@@ -52,17 +58,36 @@ class FileRuleSetRepository implements RuleSetRepository {
   static const int minBytes = 16;
 
   final CommyHttpClient _client;
+  final Future<bool> Function(String) _checkRuleSet;
+  final Set<String> _writing = <String>{};
   final Directory? _directoryOverride;
-  final StreamController<List<RuleSet>> _changes =
-      StreamController<List<RuleSet>>.broadcast();
+  final _changes = StreamController<_FileSnapshot>.broadcast();
 
   /// Releases the change stream.
   Future<void> dispose() => _changes.close();
 
   @override
-  Stream<List<RuleSet>> watch() async* {
-    yield (await list()).valueOrNull ?? const <RuleSet>[];
-    yield* _changes.stream;
+  Stream<Result<List<RuleSet>, CommyFailure>> watch() {
+    return Stream<_FileSnapshot>.multi((events) {
+      // Listen before the first read so a completed download cannot be lost
+      // between the initial snapshot and subscribing to later writes.
+      var changed = false;
+      final subscription = _changes.stream.listen(
+        (next) {
+          changed = true;
+          events.addSync(next);
+        },
+        onDone: events.close,
+      );
+      events.onCancel = subscription.cancel;
+      unawaited(
+        list().then((initial) {
+          if (!changed && !events.isClosed && events.hasListener) {
+            events.add(initial);
+          }
+        }),
+      );
+    });
   }
 
   @override
@@ -73,8 +98,10 @@ class FileRuleSetRepository implements RuleSetRepository {
         return const <RuleSet>[];
       }
       final sets = <RuleSet>[
-        for (final entity in target.listSync())
-          if (entity is File && p.extension(entity.path) == extension)
+        for (final entity in target.listSync(followLinks: false))
+          if (entity is File &&
+              p.extension(entity.path) == extension &&
+              RuleSet.isValidTag(p.basenameWithoutExtension(entity.path)))
             RuleSet(
               tag: p.basenameWithoutExtension(entity.path),
               sizeBytes: entity.lengthSync(),
@@ -95,52 +122,78 @@ class FileRuleSetRepository implements RuleSetRepository {
     required String tag,
     required Uri from,
   }) async {
-    final fetched = await _client.fetchBytes(from, throughTunnel: false);
-    final bytes = fetched.valueOrNull;
-    final failure = fetched.failureOrNull;
-    if (bytes == null) {
-      return Err<RuleSet, CommyFailure>(
-        failure ?? CommyFailure.configInvalid('$from answered with no body'),
-      );
+    if (!RuleSet.isValidTag(tag) || !_writing.add(tag)) {
+      return const Err(CommyFailure.configInvalid('Invalid or busy rule set'));
     }
-    if (bytes.length < minBytes || bytes.length > maxBytes) {
-      return Err<RuleSet, CommyFailure>(
-        CommyFailure.configInvalid(
-          '$from answered with ${bytes.length} bytes, which is not a rule set',
-        ),
-      );
-    }
+    try {
+      final fetched = await _client.fetchBytes(from, throughTunnel: false);
+      final bytes = fetched.valueOrNull;
+      if (bytes == null) {
+        return Err(
+          fetched.failureOrNull ??
+              const CommyFailure.configInvalid('No rule set data'),
+        );
+      }
+      // A mirror can serve a full HTML page with status 200. Only stage
+      // binary SRS files. The core will check the version and actual rules.
+      if (bytes.length < minBytes ||
+          bytes.length > maxBytes ||
+          bytes[0] != 0x53 ||
+          bytes[1] != 0x52 ||
+          bytes[2] != 0x53) {
+        return const Err(CommyFailure.configInvalid('Invalid rule set data'));
+      }
 
-    final written = await StorageGuard.run(() async {
-      final target = await _directory();
-      // Written beside the real name and renamed into place: a download that
-      // dies halfway must not leave a truncated file the core will try to
-      // load on the next connect.
-      final partial = File(p.join(target.path, '$tag$extension.part'))
-        ..writeAsBytesSync(bytes, flush: true);
-      final file = File(p.join(target.path, '$tag$extension'));
-      partial.renameSync(file.path);
-      return RuleSet(
-        tag: tag,
-        sizeBytes: file.lengthSync(),
-        updatedAt: file.lastModifiedSync(),
-      );
-    });
-    await _publish();
-    return written;
+      final written = await StorageGuard.run<RuleSet?>(() async {
+        final target = await _directory();
+        final file = File(p.join(target.path, '$tag$extension'));
+        final partial = File('${file.path}.part');
+        try {
+          await partial.writeAsBytes(bytes, flush: true);
+          if (!await _checkRuleSet(tag)) return null;
+          // Rename beside the live file only after the parser accepted all
+          // rules. A failed update must leave the working version untouched.
+          await partial.rename(file.path);
+          final stat = file.statSync();
+          return RuleSet(
+            tag: tag,
+            sizeBytes: stat.size,
+            updatedAt: stat.modified,
+          );
+        } finally {
+          if (partial.existsSync()) await partial.delete();
+        }
+      });
+      final set = written.valueOrNull;
+      if (set == null) {
+        return Err(
+          written.failureOrNull ??
+              const CommyFailure.configInvalid('Rule set rejected'),
+        );
+      }
+      await _publish();
+      return Ok(set);
+    } finally {
+      _writing.remove(tag);
+    }
   }
 
   @override
   Future<Result<void, CommyFailure>> delete(String tag) async {
-    final result = await StorageGuard.runVoid(() async {
-      final target = await _directory();
-      final file = File(p.join(target.path, '$tag$extension'));
-      if (file.existsSync()) {
-        file.deleteSync();
-      }
-    });
-    await _publish();
-    return result;
+    if (!RuleSet.isValidTag(tag) || !_writing.add(tag)) {
+      return const Err(CommyFailure.configInvalid('Invalid or busy rule set'));
+    }
+    try {
+      final result = await StorageGuard.runVoid(() async {
+        final target = await _directory();
+        final file = File(p.join(target.path, '$tag$extension'));
+        if (file.existsSync()) await file.delete();
+      });
+      if (result.isOk) await _publish();
+      return result;
+    } finally {
+      _writing.remove(tag);
+    }
   }
 
   Future<Directory> _directory() async {
@@ -156,6 +209,7 @@ class FileRuleSetRepository implements RuleSetRepository {
     if (_changes.isClosed) {
       return;
     }
-    _changes.add((await list()).valueOrNull ?? const <RuleSet>[]);
+    final snapshot = await list();
+    if (!_changes.isClosed) _changes.add(snapshot);
   }
 }

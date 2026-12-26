@@ -9,7 +9,9 @@ import android.provider.Settings
 import dev.commy.app.AppShortcuts
 import dev.commy.app.tunnel.AppLanguage
 import dev.commy.app.tunnel.BootReceiver
+import dev.commy.app.tunnel.CoreSetup
 import dev.commy.app.tunnel.LiveProbe
+import dev.commy.app.tunnel.RuleSetCandidate
 import dev.commy.app.tunnel.ServerProbes
 import dev.commy.app.tunnel.TunnelController
 import dev.commy.app.tunnel.TunnelNotifications
@@ -93,6 +95,14 @@ internal class CoreMethodHandler(
                 tag = request.getString(Wire.Keys.TAG),
             )
             null
+        }
+
+        Wire.Methods.CHECK_RULE_SET -> withContext(Dispatchers.IO) {
+            val tag = call.arguments as? String ?: return@withContext false
+            RuleSetCandidate.check(context.filesDir, tag) { document ->
+                CoreSetup.ensure(context)
+                Libbox.checkConfig(document)
+            }
         }
 
         Wire.Methods.CLOSE_CONNECTION -> {
@@ -308,6 +318,7 @@ internal class CoreMethodHandler(
             Wire.Methods.STOP,
             Wire.Methods.RELOAD,
             Wire.Methods.SELECT,
+            Wire.Methods.CHECK_RULE_SET,
             Wire.Methods.CLOSE_CONNECTION,
             Wire.Methods.URL_TEST,
             Wire.Methods.PROXIES,

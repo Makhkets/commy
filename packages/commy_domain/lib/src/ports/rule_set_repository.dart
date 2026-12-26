@@ -15,8 +15,9 @@ import 'package:commy_domain/src/entities/rule_set.dart';
 /// in the background would turn a sanctioned exception into traffic the user
 /// did not ask for, which is rule R1.
 abstract interface class RuleSetRepository {
-  /// Everything currently on disk, newest write first to arrive.
-  Stream<List<RuleSet>> watch();
+  /// The current files followed by every update. An unreadable directory
+  /// must stay distinguishable from a successful read of an empty directory.
+  Stream<Result<List<RuleSet>, CommyFailure>> watch();
 
   /// Everything currently on disk, once.
   Future<Result<List<RuleSet>, CommyFailure>> list();

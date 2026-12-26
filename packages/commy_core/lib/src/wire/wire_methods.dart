@@ -24,6 +24,9 @@ abstract final class WireMethods {
   /// Ends a matching connection. Argument: `{id, start}`. Returns a bool.
   static const String closeConnection = 'closeConnection';
 
+  /// Checks the staged rule set. Argument: a tag. Returns a bool.
+  static const String checkRuleSet = 'checkRuleSet';
+
   /// Measures one outbound. Argument: `{tag, url, timeoutMs, group}`.
   static const String urlTest = 'urlTest';
 

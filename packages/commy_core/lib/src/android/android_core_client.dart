@@ -141,6 +141,16 @@ class AndroidCoreClient implements CoreClient {
   }
 
   @override
+  Future<bool> checkRuleSet(String tag) async {
+    if (!RuleSet.isValidTag(tag)) return false;
+    final raw = await _invoke(WireMethods.checkRuleSet, tag);
+    return _read(WireMethods.checkRuleSet, () {
+      if (raw is bool) return raw;
+      throw const WireFormatException('checkRuleSet result');
+    });
+  }
+
+  @override
   Future<bool> closeConnection({
     required String id,
     required DateTime start,

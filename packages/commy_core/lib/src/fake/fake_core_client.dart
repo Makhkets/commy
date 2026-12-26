@@ -271,6 +271,13 @@ class FakeCoreClient implements CoreClient {
   }
 
   @override
+  Future<bool> checkRuleSet(String tag) async {
+    _guard(FakeCoreStep.checkRuleSet);
+    // No binary parser is available in the fake. It cannot certify a file.
+    return false;
+  }
+
+  @override
   Future<bool> closeConnection({
     required String id,
     required DateTime start,

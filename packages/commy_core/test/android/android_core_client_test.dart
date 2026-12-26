@@ -76,6 +76,24 @@ void main() {
       );
     });
 
+    test('checkRuleSet sends only a tag and requires a boolean answer',
+        () async {
+      final client = AndroidCoreClient();
+      expect(await client.checkRuleSet('bad/name'), isFalse);
+      expect(calls, isEmpty);
+      for (final approved in [true, false]) {
+        answers[WireMethods.checkRuleSet] = approved;
+        expect(await client.checkRuleSet('geosite-ru'), approved);
+        expect(calls.last.method, WireMethods.checkRuleSet);
+        expect(calls.last.arguments, 'geosite-ru');
+      }
+      answers[WireMethods.checkRuleSet] = 'true';
+      await expectLater(
+        client.checkRuleSet('geosite-ru'),
+        throwsA(isA<CoreClientException>()),
+      );
+    });
+
     test('closeConnection sends only the live key and opening time', () async {
       final client = AndroidCoreClient();
       final start = DateTime.utc(2026, 12, 14, 8, 24, 31, 123);

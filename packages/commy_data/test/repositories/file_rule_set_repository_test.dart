@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:commy_data/commy_data.dart';
@@ -15,9 +16,12 @@ import '../support/stub_http_adapter.dart';
 void main() {
   final source = Uri.parse('https://mirror.example/geosite-ru.srs');
 
-  /// Something long enough to pass the "this is not an error page" floor.
-  List<int> ruleSetBytes([int length = 512]) =>
-      List<int>.generate(length, (index) => index % 256);
+  /// Only the signature is parsed here. The platform supplies the parser.
+  List<int> ruleSetBytes([int length = 512]) => [
+        ...'SRS'.codeUnits,
+        4,
+        ...List<int>.generate(length - 4, (index) => index % 256),
+      ];
 
   late Directory root;
 
@@ -31,9 +35,13 @@ void main() {
     }
   });
 
-  FileRuleSetRepository repositoryOn(StubHttpAdapter adapter) {
+  FileRuleSetRepository repositoryOn(
+    StubHttpAdapter adapter, {
+    Future<bool> Function(String)? check,
+  }) {
     final repository = FileRuleSetRepository(
       client: CommyHttpClient(directClient: Dio()..httpClientAdapter = adapter),
+      checkRuleSet: check ?? (_) async => true,
       directoryOverride: root,
     );
     addTearDown(repository.dispose);
@@ -71,6 +79,66 @@ void main() {
     expect(result.valueOrNull?.sizeBytes, 512);
   });
 
+  test('the live copy remains until the staged file has been accepted',
+      () async {
+    final validating = Completer<void>();
+    final decision = Completer<bool>();
+    final previous = fileFor('geosite-ru');
+    previous.parent.createSync(recursive: true);
+    final oldBytes = ruleSetBytes(64);
+    previous.writeAsBytesSync(oldBytes);
+    final staged = File('${previous.path}.part');
+    final adapter = StubHttpAdapter.bytes(ruleSetBytes());
+    final repo = repositoryOn(
+      adapter,
+      check: (tag) async {
+        validating.complete();
+        expect(tag, 'geosite-ru');
+        return decision.future;
+      },
+    );
+    final first = repo.download(tag: 'geosite-ru', from: source);
+    await validating.future;
+    expect(staged.readAsBytesSync(), ruleSetBytes());
+    expect(previous.readAsBytesSync(), oldBytes);
+    expect((await repo.list()).valueOrNull!.single.sizeBytes, 64);
+    expect((await repo.delete('geosite-ru')).isOk, isFalse);
+    expect(
+      (await repo.download(tag: 'geosite-ru', from: source)).isOk,
+      isFalse,
+    );
+    expect(adapter.requests, hasLength(1));
+    decision.complete(true);
+    expect((await first).valueOrNull?.sizeBytes, 512);
+    expect(previous.readAsBytesSync(), ruleSetBytes());
+    expect(staged.existsSync(), isFalse);
+  });
+
+  test('a rejected or interrupted check cleans up and retains the old file',
+      () async {
+    final previous = fileFor('geosite-ru');
+    previous.parent.createSync(recursive: true);
+    final oldBytes = ruleSetBytes(64);
+    previous.writeAsBytesSync(oldBytes);
+    final staged = File('${previous.path}.part');
+    var checks = 0;
+    final repo = repositoryOn(
+      StubHttpAdapter.bytes(ruleSetBytes()),
+      check: (_) async {
+        checks++;
+        if (checks == 2) throw StateError('interrupted');
+        return false;
+      },
+    );
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final result = await repo.download(tag: 'geosite-ru', from: source);
+      expect(result.isOk, isFalse);
+      expect(previous.readAsBytesSync(), oldBytes);
+      expect(staged.existsSync(), isFalse);
+    }
+    expect(checks, 2);
+  });
+
   test('nothing is left half written when the transfer dies', () async {
     final repository = repositoryOn(
       StubHttpAdapter.failing(DioExceptionType.connectionError),
@@ -83,6 +151,35 @@ void main() {
     // Not even the scratch file: a `.part` left behind would be picked up by
     // nothing and cleaned up by nobody.
     expect(File('${fileFor('geosite-ru').path}.part').existsSync(), isFalse);
+  });
+
+  test('a full size HTML response cannot replace a working file', () async {
+    final adapter =
+        StubHttpAdapter.bytes('<html>${'x' * 4096}</html>'.codeUnits);
+    final repo = repositoryOn(adapter);
+    final previous = fileFor('geosite-ru');
+    previous.parent.createSync(recursive: true);
+    final valid = ruleSetBytes();
+    previous.writeAsBytesSync(valid);
+    final result = await repo.download(tag: 'geosite-ru', from: source);
+    expect(result.failureOrNull, isA<ConfigInvalidFailure>());
+    expect(previous.readAsBytesSync(), valid);
+    expect(previous.parent.listSync(), hasLength(1));
+  });
+
+  test('invalid list names never start a request or a file operation',
+      () async {
+    final adapter = StubHttpAdapter.bytes(ruleSetBytes());
+    final repo = repositoryOn(adapter);
+    for (final name in ['a/name', 'a?b', '.', 'a' * 250]) {
+      expect(
+        (await repo.download(tag: name, from: source)).isOk,
+        isFalse,
+      );
+      expect((await repo.delete(name)).isOk, isFalse);
+    }
+    expect(adapter.requests, isEmpty);
+    expect(root.listSync(), isEmpty);
   });
 
   test('an error page served with a 200 is refused, not stored', () async {
@@ -132,10 +229,28 @@ void main() {
     expect((await repository.delete('geosite-ru')).isOk, isTrue);
   });
 
+  test('an unreadable directory reports a failure and can recover', () async {
+    final repository = repositoryOn(StubHttpAdapter.bytes(ruleSetBytes()));
+    final blocker = File(p.join(root.path, FileRuleSetRepository.directoryName))
+      ..createSync();
+    final snapshots = <Result<List<RuleSet>, CommyFailure>>[];
+    final subscription = repository.watch().listen(snapshots.add);
+    addTearDown(subscription.cancel);
+    await pumpEventQueue();
+    expect(snapshots.single.failureOrNull, isA<StorageFailure>());
+
+    blocker.deleteSync();
+    await repository.download(tag: 'geosite-ru', from: source);
+    await pumpEventQueue();
+    expect(snapshots.last.valueOrNull?.single.tag, 'geosite-ru');
+  });
+
   test('the stream replays what is on disk and follows every write', () async {
     final repository = repositoryOn(StubHttpAdapter.bytes(ruleSetBytes()));
     final seen = <List<RuleSet>>[];
-    final subscription = repository.watch().listen(seen.add);
+    final subscription = repository.watch().listen(
+          (snapshot) => seen.add(snapshot.valueOrNull!),
+        );
     addTearDown(subscription.cancel);
     await pumpEventQueue();
 

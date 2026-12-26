@@ -53,6 +53,7 @@ final routingRepositoryProvider = Provider<RoutingRepository>((ref) {
 final ruleSetRepositoryProvider = Provider<RuleSetRepository>((ref) {
   final repository = FileRuleSetRepository(
     client: ref.watch(httpClientProvider),
+    checkRuleSet: ref.watch(coreClientProvider).checkRuleSet,
   );
   ref.onDispose(repository.dispose);
   return repository;

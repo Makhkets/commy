@@ -157,6 +157,13 @@ void main() {
     expect((await close(target.copyWith(id: ' '))).valueOrNull, isFalse);
   });
 
+  test('the stub cannot certify a binary list', () async {
+    final client = build();
+    addTearDown(client.dispose);
+    expect(await client.checkRuleSet('geosite-ru'), isFalse);
+    expect(client.isRunning, isFalse);
+  });
+
   group('FakeCoreClient failure injection', () {
     test('a declined VPN prompt survives as a typed failure', () async {
       final client = build()
@@ -202,6 +209,7 @@ void main() {
               FakeCoreStep.stop => client.stop(),
               FakeCoreStep.reload => client.reload(config),
               FakeCoreStep.select => client.select('proxy', 'node-alpha'),
+              FakeCoreStep.checkRuleSet => client.checkRuleSet('geoip-ru'),
               FakeCoreStep.closeConnection => client.closeConnection(
                   id: 'flow',
                   start: DateTime.utc(2026),

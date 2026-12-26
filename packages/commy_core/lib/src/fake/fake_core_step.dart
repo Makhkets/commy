@@ -17,6 +17,9 @@ enum FakeCoreStep {
   /// `select`.
   select,
 
+  /// `checkRuleSet`.
+  checkRuleSet,
+
   /// `closeConnection`.
   closeConnection,
 

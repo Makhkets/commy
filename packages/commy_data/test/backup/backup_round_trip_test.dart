@@ -193,8 +193,8 @@ void main() {
 
 class _NoRuleSets implements RuleSetRepository {
   @override
-  Stream<List<RuleSet>> watch() =>
-      Stream<List<RuleSet>>.value(const <RuleSet>[]);
+  Stream<Result<List<RuleSet>, CommyFailure>> watch() =>
+      Stream.fromFuture(list());
 
   @override
   Future<Result<List<RuleSet>, CommyFailure>> list() async =>

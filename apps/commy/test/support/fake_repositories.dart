@@ -459,6 +459,9 @@ class FakeRuleSetRepository implements RuleSetRepository {
   /// Set to make every download fail.
   CommyFailure? failure;
 
+  /// Holds the request until a test changes settings or the active rules.
+  Future<void>? pendingDownload;
+
   /// Everything currently stored.
   List<RuleSet> get sets => List<RuleSet>.unmodifiable(_sets.values);
 
@@ -466,7 +469,8 @@ class FakeRuleSetRepository implements RuleSetRepository {
   Future<void> dispose() => _changes.close();
 
   @override
-  Stream<List<RuleSet>> watch() => _replay(_changes, () => sets);
+  Stream<Result<List<RuleSet>, CommyFailure>> watch() =>
+      _replay(_changes, () => sets).map(Ok<List<RuleSet>, CommyFailure>.new);
 
   @override
   Future<Result<List<RuleSet>, CommyFailure>> list() async =>
@@ -482,6 +486,8 @@ class FakeRuleSetRepository implements RuleSetRepository {
     required Uri from,
   }) async {
     requests.add(from);
+    final pending = pendingDownload;
+    if (pending != null) await pending;
     final refused = failure;
     if (refused != null) {
       return Err<RuleSet, CommyFailure>(refused);

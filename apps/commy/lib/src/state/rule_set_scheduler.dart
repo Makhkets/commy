@@ -66,31 +66,42 @@ class RuleSetScheduler {
     }
     _sweeping = true;
     try {
-      final settings = _ref.read(settingsProvider).value;
-      if (settings == null || !settings.isRuleSetAutoUpdateEnabled) {
+      final settings = _ref.read(settingsProvider).asData?.value;
+      final policy = _ref.read(routingPolicyProvider).asData?.value;
+      if (settings == null ||
+          !settings.isRuleSetAutoUpdateEnabled ||
+          policy == null) {
         return;
       }
       final every = Duration(days: settings.ruleSetUpdateDays);
-      for (final set in _due(every)) {
-        await _refresh(set.tag);
+      for (final set in _due(every, policy)) {
+        // The last request may have taken minutes. An old sweep must not
+        // change mirrors, outlive the opt-in or bring a deleted file back.
+        if (!_ref.mounted) return;
+        final current = _ref.read(settingsProvider).asData?.value;
+        if (current?.ruleSetUpdateDays != settings.ruleSetUpdateDays ||
+            current?.ruleSetSource != settings.ruleSetSource ||
+            _ref.read(routingPolicyProvider).asData?.value != policy) {
+          break;
+        }
+        final files = _ref.read(ruleSetsProvider).asData?.value;
+        if (files == null || !files.contains(set)) continue;
+        await _refresh(set.tag, settings.ruleSetSource);
       }
     } finally {
       _sweeping = false;
     }
   }
 
-  List<RuleSet> _due(Duration every) {
-    final policy = _ref.read(routingPolicyProvider).value;
-    if (policy == null) {
-      return const <RuleSet>[];
-    }
+  List<RuleSet> _due(Duration every, RoutingPolicy policy) {
     final needed = RouteSectionBuilder.requiredRuleSets(
       routing: policy,
       platform: _ref.read(configPlatformProvider),
     ).toSet();
     final now = _now();
     return <RuleSet>[
-      for (final set in _ref.read(ruleSetsProvider).value ?? const <RuleSet>[])
+      for (final set
+          in _ref.read(ruleSetsProvider).asData?.value ?? const <RuleSet>[])
         if (needed.contains(set.tag) &&
             now.difference(set.updatedAt) >= every &&
             !_isCoolingDown(set.tag, now))
@@ -98,10 +109,12 @@ class RuleSetScheduler {
     ];
   }
 
-  Future<void> _refresh(String tag) async {
+  Future<void> _refresh(String tag, String source) async {
     final controller = _ref.read(ruleSetControllerProvider.notifier);
     final logger = _ref.read(appLoggerProvider);
-    if (await controller.download(tag)) {
+    final success = await controller.download(tag, expectedSource: source);
+    if (!_ref.mounted) return;
+    if (success) {
       _notBefore.remove(tag);
       logger.info('refreshed rule set $tag', tag: logTag);
       return;

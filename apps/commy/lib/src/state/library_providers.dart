@@ -4,6 +4,8 @@
 /// one screen shows up in another without anybody wiring a refresh.
 library;
 
+import 'dart:async';
+
 import 'package:commy/src/di/repository_providers.dart';
 import 'package:commy/src/widgets/node_descriptors.dart';
 import 'package:commy_config/commy_config.dart';
@@ -77,7 +79,13 @@ final routingProfilesProvider = StreamProvider<RoutingProfiles>((ref) {
 
 /// The rule sets currently on disk.
 final ruleSetsProvider = StreamProvider<List<RuleSet>>((ref) {
-  return ref.watch(ruleSetRepositoryProvider).watch();
+  // Riverpod represents an unreadable directory as AsyncError. A later
+  // snapshot can recover on the same subscription.
+  final toFiles = StreamTransformer<Result<List<RuleSet>, CommyFailure>,
+      List<RuleSet>>.fromHandlers(
+    handleData: (snapshot, sink) => snapshot.fold(sink.add, sink.addError),
+  );
+  return ref.watch(ruleSetRepositoryProvider).watch().transform(toFiles);
 });
 
 /// Where those files live, once the platform has said.
