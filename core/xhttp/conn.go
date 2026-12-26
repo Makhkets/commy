@@ -1,7 +1,6 @@
 package xhttp
 
 import (
-	"context"
 	"io"
 	"net"
 	"os"
@@ -122,100 +121,6 @@ func (c *splitConn) SetWriteDeadline(time.Time) error { return os.ErrInvalid }
 
 // NeedAdditionalReadDeadline asks sing-box for that emulation.
 func (c *splitConn) NeedAdditionalReadDeadline() bool { return true }
-
-// lateReader is a response body that may not have arrived yet.
-//
-// Opening a stream returns as soon as there is a connection to send the
-// request on; the response comes later. Reads wait for it. Waiting for it
-// before handing the connection out would add a round trip to every proxied
-// connection, which is the cost this transport exists to avoid.
-type lateReader struct {
-	cancel context.CancelFunc
-	ready  chan struct{}
-
-	mu     sync.Mutex
-	body   io.ReadCloser
-	err    error
-	closed bool
-	done   bool
-}
-
-func newLateReader(cancel context.CancelFunc) *lateReader {
-	return &lateReader{cancel: cancel, ready: make(chan struct{})}
-}
-
-// set hands over the response body. A reader closed in the meantime closes it.
-func (r *lateReader) set(body io.ReadCloser) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.done {
-		_ = body.Close()
-		return
-	}
-	r.done = true
-	if r.closed {
-		_ = body.Close()
-		r.err = io.ErrClosedPipe
-	} else {
-		r.body = body
-	}
-	close(r.ready)
-}
-
-// fail ends the wait with [err]; every read from now on returns it.
-func (r *lateReader) fail(err error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.done {
-		return
-	}
-	r.done = true
-	r.err = err
-	close(r.ready)
-}
-
-// failure reports the error the stream ended with, if it has ended.
-func (r *lateReader) failure() error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.err
-}
-
-func (r *lateReader) Read(b []byte) (int, error) {
-	<-r.ready
-	r.mu.Lock()
-	body, err := r.body, r.err
-	r.mu.Unlock()
-	if body == nil {
-		if err == nil {
-			err = io.ErrClosedPipe
-		}
-		return 0, err
-	}
-	return body.Read(b)
-}
-
-func (r *lateReader) Close() error {
-	r.mu.Lock()
-	r.closed = true
-	body := r.body
-	r.body = nil
-	if !r.done {
-		r.done = true
-		r.err = io.ErrClosedPipe
-		close(r.ready)
-	} else if r.err == nil {
-		r.err = io.ErrClosedPipe
-	}
-	r.mu.Unlock()
-	// Cancelling the request resets the stream, which is how the server learns
-	// the session is over. Closing the body alone would only stop reading it.
-	r.cancel()
-	if body != nil {
-		return body.Close()
-	}
-	return nil
-}
 
 // uploadQueue batches writes into packet-up uploads.
 //

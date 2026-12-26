@@ -7,7 +7,7 @@
 // scripts/build_core.sh hands the same go.mod to gomobile inside a copy of
 // core/ (a -modfile flag would follow gomobile into its own temporary module).
 //
-// There are five of them, and each is here because the alternative was worse.
+// Each change is pinned to the exact source file it applies to.
 //
 // # XHTTP
 //
@@ -66,6 +66,12 @@
 // emulator; upstream sing-tun has the same one-line fix on its main branch,
 // but no tag sing-box pins does — v0.8.15, which v1.13.21 requires, carries
 // the file unchanged. See docs/adr/0012-gvisor-reader-stop.md.
+//
+// # HTTP/2 streams
+//
+// Lightweight gRPC and HTTP/2 hold on to the dial context after returning a
+// connection. The DNS pool cancels that context immediately. The two clients
+// now use core/httpstream to keep established streams alive until closed.
 //
 // # Why patched copies
 //
@@ -139,6 +145,7 @@ type target struct {
 }
 
 var targets = []target{
+	grpcStream, httpStream,
 	{
 		module: singBox,
 		path:   "option/v2ray_transport.go",

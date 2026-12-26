@@ -34,6 +34,9 @@ matching the tag out of this file and uses it as the release notes.
 - A proxy check uses the requested URL through the selected live server.
   Editing the target clears old results and preserves a manual session when
   the change does not affect its configuration.
+- DNS requests keep working on lightweight gRPC and HTTP/2 after the DNS
+  pool finishes opening a connection. Closing a stream also releases any
+  reads and writes waiting for headers.
 - Distinct XHTTP routes sharing an endpoint no longer replace one another.
   Existing selections and favorites survive the identifier migration.
 - XHTTP packet uploads now bound the gap between acknowledged requests.
@@ -68,7 +71,8 @@ matching the tag out of this file and uses it as the release notes.
 - Flutter tests now use the dependencies installed at bootstrap, so a package
   registry outage during the run cannot interrupt a later Flutter package.
 - Updated Android screenshots, feature graphics and descriptions in English
-  and Russian. Added an isolated emulator scenario with local HTTP probes.
+  and Russian. The isolated emulator stand serves local HTTP, split DNS,
+  and binary geoip, geosite and ad-blocking lists without external lookups.
 - Pinned the Gradle distribution checksum and removed dependency metadata from
   Android bundles and APKs. Rebuild the Android core before running this tree
   with an older local AAR. Android core builds omit absolute checkout paths

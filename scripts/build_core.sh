@@ -102,11 +102,11 @@ sync_modules() {
 # (ADR-0011) and client version (ADR-0013), the selector that started on its
 # cache (ADR-0014), and the gVisor reader that outlived its stack (ADR-0012).
 #
-# core/cmd/overlaygen copies the two upstream modules it edits — four files of
+# core/cmd/overlaygen copies the two upstream modules it edits — six files of
 # sing-box, one of sing-tun — out of the module cache, patches the copies, and
 # writes a go.mod that replaces the published modules with them. The go.mod in
 # core/ keeps naming the published versions; the transport itself is ordinary
-# code in core/xhttp.
+# code in core/xhttp and core/httpstream.
 #
 # gomobile runs from a copy of core/ with the generated go.mod. The pinned
 # Android backend puts the binding below that module. Other backends can
@@ -116,13 +116,14 @@ sync_modules() {
 # replaced"), and which held the core to a Go line without security fixes
 # (docs/adr/0018-core-module-copies.md).
 readonly XHTTP_MARKER='commy/core/xhttp.NewClient'
+readonly HTTP_STREAM_MARKER='commy/core/httpstream.Dial'
 readonly CORE_COPY="${BUILD_DIR}/_core"
 
 prepare_modules() {
   [[ "${BUILD_DIR}" != *[[:space:]]* ]] || die \
     "the build directory contains whitespace: ${BUILD_DIR}
    The patched go.mod names absolute paths, unquoted. Build from a directory without spaces."
-  say "patching the upstream modules (XHTTP, REALITY, selector default, gVisor reader)"
+  say "patching the upstream modules (XHTTP, HTTP/2 streams, REALITY, selector default, gVisor reader)"
   local modfile
   modfile="$(cd "${CORE_DIR}" && go run ./cmd/overlaygen -out "${BUILD_DIR}/_overlay" "$@")" \
     || die "could not patch the upstream modules; the message above says which
@@ -138,21 +139,21 @@ prepare_modules() {
 
 # A core built without the edits still builds, and runs. The only honest
 # check is to look inside the artefact: Go keeps function names in the binary
-# even with -s -w, and this one exists only if the transport was linked in.
-# One map carries every edit, so the marker stands for all of them.
-verify_xhttp_in() {
-  local label="$1" found
+# even with -s -w. The shared reader is also used by XHTTP, so check the
+# HTTP/2 dial function itself to catch an unpatched gRPC client.
+verify_transports_in() {
+  local label="$1" found marker
   shift
   # Counted, not `grep -q`: -q leaves at the first match, the producer dies of
   # SIGPIPE, and under `pipefail` a library that HAS the transport reads as one
   # that has not. That is not a guess — it is how this check first failed.
-  found="$("$@" | grep -a -c "${XHTTP_MARKER}" || true)"
-  if [[ "${found:-0}" -eq 0 ]]; then
-    die "${label} was built WITHOUT the XHTTP transport: the patched modules did
-   not apply. Nothing else would have told you — the core runs, and refuses
-   every xhttp server at connect time."
-  fi
-  say "XHTTP transport is in ${label}"
+  for marker in "${XHTTP_MARKER}" "${HTTP_STREAM_MARKER}"; do
+    found="$("$@" | grep -a -F -c "${marker}" || true)"
+    if [[ "${found:-0}" -eq 0 ]]; then
+      die "${label} is missing ${marker}. Check that the patched modules were applied."
+    fi
+  done
+  say "XHTTP and HTTP/2 transports are in ${label}"
 }
 
 # SagerNet's fork, pinned to the version sing-box's own Makefile installs.
@@ -240,7 +241,7 @@ build_android() {
 
   local lib
   for lib in $(unzip -Z1 "${BUILD_DIR}/libbox.aar" 'jni/*/libbox.so'); do
-    verify_xhttp_in "${lib}" unzip -p "${BUILD_DIR}/libbox.aar" "${lib}"
+    verify_transports_in "${lib}" unzip -p "${BUILD_DIR}/libbox.aar" "${lib}"
   done
 
   # The Gradle build reads it from here.
@@ -268,7 +269,7 @@ build_apple() {
       "${LIBBOX_PKG}" "${MOBILE_PKG}" )
   local binary
   while IFS= read -r binary; do
-    verify_xhttp_in "${binary#"${BUILD_DIR}/"}" cat "${binary}"
+    verify_transports_in "${binary#"${BUILD_DIR}/"}" cat "${binary}"
   done < <(find "${BUILD_DIR}/Libbox.xcframework" -type f -name Libbox)
   say "done: ${BUILD_DIR}/Libbox.xcframework"
 }
@@ -290,7 +291,7 @@ build_cshared() {
       -trimpath \
       -o "${BUILD_DIR}/${out}" \
       ./cshared )
-  verify_xhttp_in "${out}" cat "${BUILD_DIR}/${out}"
+  verify_transports_in "${out}" cat "${BUILD_DIR}/${out}"
   say "done: ${BUILD_DIR}/${out}"
 }
 

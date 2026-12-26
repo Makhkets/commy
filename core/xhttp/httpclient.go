@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Makhkets/commy/core/httpstream"
 	"github.com/Makhkets/commy/core/xhttp/config"
 	E "github.com/sagernet/sing/common/exceptions"
 	"golang.org/x/net/http2"
@@ -151,9 +152,9 @@ func (c *httpClient) openStream(
 	body io.ReadCloser,
 	uploadOnly bool,
 	onWritten func(),
-) (*lateReader, streamAddrs, error) {
+) (*httpstream.Reader, streamAddrs, error) {
 	streamCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	reader := newLateReader(cancel)
+	reader := httpstream.NewReader(cancel)
 	if onWritten == nil {
 		onWritten = func() {}
 	}
@@ -208,7 +209,7 @@ func (c *httpClient) openStream(
 			if !uploadOnly && !errors.Is(err, context.Canceled) {
 				c.closed.Store(true)
 			}
-			reader.fail(E.Cause(err, method, " ", request.URL.Path))
+			reader.Fail(E.Cause(err, method, " ", request.URL.Path))
 			markConnected()
 			closeBody(body)
 			cancel()
@@ -221,14 +222,14 @@ func (c *httpClient) openStream(
 			closeBody(body)
 			onWritten()
 			if response.StatusCode != http.StatusOK {
-				reader.fail(E.New("unexpected status: ", response.Status))
+				reader.Fail(E.New("unexpected status: ", response.Status))
 			} else {
-				reader.fail(io.EOF)
+				reader.Fail(io.EOF)
 			}
 			cancel()
 			return
 		}
-		reader.set(response.Body)
+		reader.Set(response.Body)
 	}()
 
 	select {
@@ -243,7 +244,7 @@ func (c *httpClient) openStream(
 	// it down before we looked. There is nothing to hand out, and the cause is
 	// worth more to the caller than the closed pipe a later read would report.
 	// io.EOF is not a failure — it is a stream-up POST that finished quickly.
-	if err := reader.failure(); err != nil && !errors.Is(err, io.EOF) {
+	if err := reader.Failure(); err != nil && !errors.Is(err, io.EOF) {
 		_ = reader.Close()
 		return nil, streamAddrs{}, err
 	}

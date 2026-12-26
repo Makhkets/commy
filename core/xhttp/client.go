@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Makhkets/commy/core/httpstream"
 	"github.com/Makhkets/commy/core/xhttp/config"
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/tls"
@@ -335,7 +336,7 @@ func (c *Client) DialContext(ctx context.Context) (net.Conn, error) {
 // response that has to be let go of once the body has been sent.
 type streamUpWriter struct {
 	*io.PipeWriter
-	response *lateReader
+	response *httpstream.Reader
 	flushed  <-chan struct{}
 }
 
@@ -367,7 +368,7 @@ func (c *Client) uploadLoop(
 	ctx, reset context.Context,
 	cancel context.CancelFunc,
 	queue *uploadQueue,
-	download *lateReader,
+	download *httpstream.Reader,
 	first *muxClient,
 	sessionID string,
 ) {
@@ -456,7 +457,7 @@ func (c *Client) uploadLoop(
 				// sent after it can be delivered, so stop both directions
 				// rather than let the connection hang until a timeout.
 				queue.fail(E.Cause(err, "xhttp upload"))
-				download.fail(E.Cause(err, "xhttp upload"))
+				download.Fail(E.Cause(err, "xhttp upload"))
 				_ = download.Close()
 			}
 		}(poster, seq)
