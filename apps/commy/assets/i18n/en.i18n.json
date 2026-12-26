@@ -517,7 +517,7 @@
       "lanStopFailed": "Sharing could not be stopped. Port $port is still open without a password.",
       "lanPort": "HTTP and SOCKS5 port",
       "lanEdit": "Change port",
-      "lanExplain": "Other devices on the network can use your proxy without a password. Sharing stays on when you change networks.",
+      "lanExplain": "Anyone on the network can use your proxy without a password. Sharing stays on when you switch networks. Saving changes may interrupt active connections.",
       "lanHint": "Use this phone’s local IP address and this port on the other device.",
       "lanGrant": "Allow access",
       "lanInvalid": "Enter a port from 1 to 65535.",
