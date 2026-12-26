@@ -183,6 +183,107 @@ void main() {
     });
   });
 
+  group('the checked exit or service changes', () {
+    const otherUrl = 'http://203.0.113.10/generate_204';
+
+    test(
+        'a new probe URL clears the displayed answer without reloading a '
+        'manual selector', () async {
+      await start();
+      await connected();
+      await tunnel().check();
+      expect(container.read(tunnelControllerProvider).lastCheck, isNotNull);
+      await harness.settingsRepository.write(
+        const AppSettings(latencyProbeUrl: otherUrl),
+      );
+      await Future<void>.delayed(settled);
+      final state = container.read(tunnelControllerProvider);
+      expect(state.lastCheck, isNull);
+      expect(state.notice, isNull);
+      expect(harness.core.reloadCalls, 0);
+      expect(harness.core.isRunning, isTrue);
+    });
+
+    test('a host-only IP service edit leaves the inbound up', () async {
+      await start();
+      await harness.settingsRepository.write(
+        const AppSettings(ipCheckUrl: 'https://first.example'),
+      );
+      await pumpEventQueue();
+      await connected();
+      await tunnel().check();
+      await harness.settingsRepository.write(
+        const AppSettings(ipCheckUrl: 'https://second.example'),
+      );
+      await Future<void>.delayed(settled);
+      expect(harness.core.reloadCalls, 0);
+      expect(container.read(tunnelControllerProvider).lastCheck, isNull);
+      await harness.settingsRepository.write(AppSettings.defaults);
+      await waitFor(() => harness.core.reloadCalls == 1);
+    });
+
+    test('a live Auto group receives its new destination', () async {
+      await start(nodes: [testNode(), testNode(id: 'node-2')]);
+      await tunnel().selectAuto();
+      await pumpEventQueue();
+      await connected();
+      await harness.settingsRepository.write(
+        const AppSettings(autoSelect: true, latencyProbeUrl: otherUrl),
+      );
+      await waitFor(() => harness.core.reloadCalls == 1);
+      expect(harness.core.lastConfig!.encode(), contains(otherUrl));
+    });
+
+    test('an inactive Auto group cannot keep the previous target', () async {
+      final next = testNode(id: 'node-2');
+      await start(nodes: [testNode(), next]);
+      await tunnel().selectAuto();
+      await pumpEventQueue();
+      await connected();
+      await tunnel().selectNode(next);
+      await harness.settingsRepository.write(
+        const AppSettings(latencyProbeUrl: otherUrl),
+      );
+      await waitFor(() => harness.core.reloadCalls == 1);
+      expect(
+        harness.core.lastConfig!.encode(),
+        isNot(contains(AppSettings.defaultLatencyProbeUrl)),
+      );
+    });
+
+    for (final change in ['target', 'server', 'service stop']) {
+      test('an old answer cannot land after a change of $change', () async {
+        final next = testNode(id: 'node-2');
+        await start(nodes: [testNode(), next]);
+        await connected();
+        harness.core.holdProbes();
+        final pending = tunnel().check();
+        await waitFor(
+          () => container.read(tunnelControllerProvider).isChecking,
+        );
+        switch (change) {
+          case 'target':
+            await harness.settingsRepository.write(
+              const AppSettings(latencyProbeUrl: otherUrl),
+            );
+          case 'server':
+            await tunnel().selectNode(next);
+          case 'service stop':
+            await harness.core.stop();
+        }
+        await waitFor(
+          () => !container.read(tunnelControllerProvider).isChecking,
+        );
+        harness.core.releaseProbes(const Duration(milliseconds: 12));
+        await pending;
+        final state = container.read(tunnelControllerProvider);
+        expect(state.lastCheck, isNull);
+        expect(state.notice?.kind, isNot(TunnelNoticeKind.checkPassed));
+        expect(state.failure, isNull);
+      });
+    }
+  });
+
   group('a selection that is no longer a server', () {
     test('the button connects to the first server there is', () async {
       await start(selected: 'gone');

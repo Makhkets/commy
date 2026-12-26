@@ -369,14 +369,13 @@ const Duration _reloadSettle = Duration(milliseconds: 400);
 /// the hide-unavailable filter, the launch and boot switches — is the app's
 /// business and must never restart the core.
 ///
-/// `autoSelect` is the one field the builder reads that is deliberately absent.
+/// Auto and its probe destination have separate handling below.
 /// `TunnelController` applies it itself, and only rebuilds when the running
 /// core genuinely lacks the group; listing it here would turn every tap on a
 /// server row into a restart, because turning Auto off is part of that tap.
 typedef _CoreInputs = ({
   bool allowLan,
-  String ipCheckUrl,
-  String latencyProbeUrl,
+  bool ipCheckEnabled,
   LogLevel logLevel,
   int mixedPort,
   TunStack tunStack,
@@ -384,9 +383,8 @@ typedef _CoreInputs = ({
 
 _CoreInputs _coreInputsOf(AppSettings settings) => (
       allowLan: settings.allowLan,
-      // The builder opens the loopback inbound off this one (E-1).
-      ipCheckUrl: settings.ipCheckUrl,
-      latencyProbeUrl: settings.latencyProbeUrl,
+      // E-1 only adds or removes an inbound. The host is read per check.
+      ipCheckEnabled: settings.isIpCheckEnabled,
       logLevel: settings.logLevel,
       mixedPort: settings.mixedPort,
       tunStack: settings.tunStack,
@@ -433,6 +431,29 @@ final liveReloadProvider = Provider<void>((ref) {
     }
   }
 
+  Future<void> onProbeChanged(AppSettings settings) async {
+    // A selector without an Auto group reads the URL on each call.
+    // Rebuilding it would interrupt active transfers and reset the counters.
+    // Switching out of Auto leaves the group in memory, so the preference
+    // alone cannot tell us whether the running document embeds this URL.
+    final status = ref.read(coreStatusProvider).value;
+    if (!settings.autoSelect &&
+        (status is TunnelConnected || status is TunnelChecking)) {
+      try {
+        final groups = await ref.read(coreClientProvider).proxies();
+        if (groups.any((group) => group.tag == SingBoxTags.proxyGroup) &&
+            !groups.any((group) => group.tag == SingBoxTags.autoGroup)) {
+          return;
+        }
+      } on Object {
+        // If the snapshot is unavailable, update the document as before.
+      }
+    }
+    if (ref.mounted) {
+      onChange();
+    }
+  }
+
   ref
     ..onDispose(() => settle?.cancel())
     ..listen<AsyncValue<RoutingPolicy>>(routingPolicyProvider,
@@ -454,10 +475,13 @@ final liveReloadProvider = Provider<void>((ref) {
     ..listen<AsyncValue<AppSettings>>(settingsProvider, (previous, next) {
       final before = previous?.value;
       final after = next.value;
-      if (before != null &&
-          after != null &&
-          _coreInputsOf(before) != _coreInputsOf(after)) {
+      if (before == null || after == null) {
+        return;
+      }
+      if (_coreInputsOf(before) != _coreInputsOf(after)) {
         onChange();
+      } else if (before.latencyProbeUrl != after.latencyProbeUrl) {
+        unawaited(onProbeChanged(after));
       }
     })
     // A rule set downloaded or deleted while the tunnel is up: the rules
@@ -710,8 +734,39 @@ class TunnelController extends Notifier<TunnelActionState> {
       ..listen(nodesProvider, (_, __) {})
       ..listen(ruleSetsProvider, (_, __) {})
       ..listen(ruleSetDirectoryProvider, (_, __) {})
-      ..listen(localProxyAuthProvider, (_, __) {});
+      ..listen(localProxyAuthProvider, (_, __) {})
+      ..listen<AsyncValue<AppSettings>>(settingsProvider, (previous, next) {
+        final before = previous?.value;
+        final after = next.value;
+        if (before != null &&
+            after != null &&
+            (before.latencyProbeUrl != after.latencyProbeUrl ||
+                before.ipCheckUrl != after.ipCheckUrl)) {
+          _invalidateCheck();
+        }
+      })
+      ..listen<AsyncValue<TunnelStatus>>(coreStatusProvider, (previous, next) {
+        if (previous?.value is TunnelConnected &&
+            next.value != null &&
+            next.value is! TunnelConnected &&
+            next.value is! TunnelChecking) {
+          _invalidateCheck();
+        }
+      });
     return TunnelActionState.initial;
+  }
+
+  // A stale answer may include the old exit IP. Invalidate in-flight
+  // requests as well as a result already displayed on the route.
+  void _invalidateCheck() {
+    _checkEpoch++;
+    if (state.isChecking || state.lastCheck != null) {
+      state = state.copyWith(
+        isChecking: false,
+        clearNotice: state.notice == state.lastCheck,
+        clearLastCheck: true,
+      );
+    }
   }
 
   /// Starts the tunnel on [nodeId], or on the current selection, or — when
@@ -935,6 +990,7 @@ class TunnelController extends Notifier<TunnelActionState> {
       state = state.copyWith(failure: failure);
       return;
     }
+    _invalidateCheck();
     await ref.read(selectedNodeIdProvider.notifier).select(node.id);
     await _setAutoSelect(enabled: false);
     state = state.copyWith(
@@ -979,6 +1035,7 @@ class TunnelController extends Notifier<TunnelActionState> {
       state = state.copyWith(failure: failure);
       return;
     }
+    _invalidateCheck();
     state = state.copyWith(
       clearFailure: true,
       notice: const TunnelNotice(TunnelNoticeKind.switchedToAuto),
@@ -1032,6 +1089,7 @@ class TunnelController extends Notifier<TunnelActionState> {
       );
       return false;
     }
+    _invalidateCheck();
     state = state.copyWith(
       isBusy: false,
       lastConfig: _buildPreview(nodeId),
@@ -1065,11 +1123,15 @@ class TunnelController extends Notifier<TunnelActionState> {
   /// disconnect or a new connect in between — is dropped: "the check failed"
   /// after the user has already disconnected is a report about nothing.
   Future<void> check({bool includeIp = false}) async {
+    final epoch = ++_checkEpoch;
     final tag = await _liveOutboundTag();
-    if (tag == null) {
+    if (!ref.mounted || epoch != _checkEpoch) {
       return;
     }
-    final epoch = ++_checkEpoch;
+    if (tag == null) {
+      _invalidateCheck();
+      return;
+    }
     state = state.copyWith(
       isChecking: true,
       clearNotice: true,
@@ -1079,7 +1141,7 @@ class TunnelController extends Notifier<TunnelActionState> {
     final result = await ref.read(checkReachabilityUseCaseProvider)(
       outboundTag: tag,
     );
-    if (epoch != _checkEpoch) {
+    if (!ref.mounted || epoch != _checkEpoch) {
       return;
     }
     final logger = ref.read(appLoggerProvider);
@@ -1131,7 +1193,7 @@ class TunnelController extends Notifier<TunnelActionState> {
     // Still `isChecking`: the spinner covers both steps, and the address
     // is the second one.
     final ipResult = await ref.read(checkIpUseCaseProvider)();
-    if (epoch != _checkEpoch) {
+    if (!ref.mounted || epoch != _checkEpoch) {
       return;
     }
     final ipFailure = ipResult.failureOrNull;
