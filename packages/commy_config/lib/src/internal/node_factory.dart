@@ -1,4 +1,3 @@
-import 'package:commy_config/src/internal/node_id_factory.dart';
 import 'package:commy_domain/commy_domain.dart';
 
 /// Assembles a [ProxyNode] from what a parser managed to extract.
@@ -23,12 +22,12 @@ abstract final class NodeFactory {
   }) {
     final cleaned = clean(params);
     return ProxyNode(
-      id: NodeIdFactory.forNode(
+      id: NodeIdentity.fromFields(
         protocol: protocol,
         host: host,
         port: port,
         params: cleaned,
-      ),
+      ).id,
       name: name.trim().isEmpty ? '$host:$port' : name.trim(),
       protocol: protocol,
       host: host,

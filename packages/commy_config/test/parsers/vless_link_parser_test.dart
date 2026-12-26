@@ -215,6 +215,68 @@ void main() {
   });
 
   group('VlessLinkParser xhttp', () {
+    const base = 'vless://uuid@example.com:443?type=xhttp&security=tls'
+        '&path=%2Fstream';
+
+    test('form encoding keeps encoded plus signs in a download route', () {
+      const route = '{"downloadSettings": {"address":"cdn.example", '
+          '"network":"xhttp","security":"tls",'
+          '"xhttpSettings":{"path":"/a+b"}}}';
+      final node = parser.parse(
+        '$base&extra=${Uri.encodeQueryComponent(route)}#A',
+      );
+      expect(node.param('extra'), route);
+      expect(parser.parse(parser.toLink(node)).param('extra'), route);
+    });
+
+    test('a plus in an already valid JSON string stays literal', () {
+      const extra = '{"headers":{"X-Key":"a+b"}}';
+      final raw = Uri.encodeComponent(extra).replaceAll('%2B', '+');
+      expect(parser.parse('$base&extra=$raw#A').param('extra'), extra);
+    });
+
+    test('keeps XHTTP modes and download routes on the same socket', () {
+      const firstRoute = '{"downloadSettings":{"address":"one.example",'
+          '"network":"xhttp","port":443,"security":"tls"}}';
+      const secondRoute = '{"downloadSettings":{"address":"two.example",'
+          '"network":"xhttp","port":443,"security":"tls"}}';
+      final plain = parser.parse('$base&mode=auto#Normal');
+      final packet = parser.parse('$base&mode=packet-up#Packets');
+      final split = parser.parse(
+        '$base&mode=packet-up&extra=${Uri.encodeQueryComponent(firstRoute)}#A',
+      );
+      final second = parser.parse(
+        '$base&mode=packet-up&extra=${Uri.encodeQueryComponent(secondRoute)}#B',
+      );
+      final unique = NodeDuplicates.folded([
+        plain,
+        packet,
+        split,
+        second,
+        parser.parse('$base#Rename'),
+        parser.parse(parser.toLink(split)),
+      ]);
+      expect(unique.map((n) => n.name), ['Rename', 'Packets', 'A', 'B']);
+      expect(unique.map((n) => n.id).toSet(), hasLength(4));
+    });
+
+    test('XHTTP identity ignores formatting, tuning and credential headers',
+        () {
+      const route = '{"downloadSettings":{"address":"cdn.example",'
+          '"port":443,"network":"xhttp","security":"tls"}}';
+      const reordered = '{"headers":{"X-Key":"rotated"},"downloadSettings": '
+          '{"security":"tls", "network":"xhttp", '
+          '"port":443, "address":"cdn.example"}}';
+      final a =
+          parser.parse('$base&extra=${Uri.encodeQueryComponent(route)}#A');
+      final b = parser.parse(
+        '$base&extra=${Uri.encodeQueryComponent(reordered)}#B',
+      );
+      expect(a.id, b.id);
+      expect(NodeDuplicates.folded([a, b]).single.name, 'B');
+      expect(a.id, matches(RegExp(r'^[a-f0-9]{16}$')));
+    });
+
     test('reads the transport, its mode and its extra', () {
       final node = parser.parse(
         'vless://uuid@example.com:443?type=xhttp&security=reality&pbk=KEY'

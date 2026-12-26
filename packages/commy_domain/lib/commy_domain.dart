@@ -24,6 +24,7 @@ export 'src/entities/ip_check_result.dart';
 export 'src/entities/log_line.dart';
 export 'src/entities/node_duplicates.dart';
 export 'src/entities/node_group.dart';
+export 'src/entities/node_identity.dart';
 export 'src/entities/node_label.dart';
 export 'src/entities/node_sort.dart';
 export 'src/entities/panel_notice.dart';

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:commy_config/src/internal/percent.dart';
 
 /// The query string of a proxy link, read the way real links need it read.
@@ -23,9 +25,23 @@ class QueryMap {
       if (key.isEmpty) {
         continue;
       }
-      entries.add(MapEntry<String, String>(key, Percent.decode(rawValue)));
+      entries.add(MapEntry<String, String>(key, _decodeValue(key, rawValue)));
     }
     return QueryMap._(entries);
+  }
+
+  // Proxy links normally keep '+' literal, including in passwords and base64.
+  // Some panels form-encode XHTTP JSON. Retry that field only when reading it
+  // literally failed, before percent decoding loses the distinction from %2B.
+  static String _decodeValue(String key, String raw) {
+    final value = Percent.decode(raw);
+    if (key.toLowerCase() != 'extra' || !raw.contains('+')) return value;
+    try {
+      jsonDecode(value);
+      return value;
+    } on FormatException {
+      return Percent.decode(raw.replaceAll('+', ' '));
+    }
   }
 
   /// A query string with nothing in it.

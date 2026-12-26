@@ -89,14 +89,20 @@ class DriftNodeRepository implements NodeRepository {
   @override
   Future<Result<void, CommyFailure>> upsertAll(List<ProxyNode> nodes) {
     return StorageGuard.runVoid(() async {
+      final legacyIds = _legacyIds(nodes);
       final rows = await _rowsById(<String>{
         for (final node in nodes) ...<String>[
           node.id,
           ownedId(node.id, node.subscriptionId),
+          if (legacyIds[node.id] case final id?) ...[
+            id,
+            ownedId(id, node.subscriptionId),
+          ],
         ],
       });
+      final matched = await _matchLegacyRoutes(nodes, rows, legacyIds);
       final owned = <ProxyNode>[
-        for (final node in nodes) _underOwnId(node, rows),
+        for (final node in matched) _underOwnId(node, rows),
       ];
       for (final node in owned) {
         await _writeSecrets(node);
@@ -108,6 +114,71 @@ class DriftNodeRepository implements NodeRepository {
         );
       });
     });
+  }
+
+  // Before routes were distinguished, the last XHTTP variant in a panel
+  // owned the sole row for its socket. Only that route can reuse its local
+  // id. Matching a default route first would move the selection and bookmark.
+  static Map<String, String> _legacyIds(Iterable<ProxyNode> nodes) {
+    final ids = <String, String>{};
+    for (final node in nodes) {
+      if (node.param('type') != 'xhttp') continue;
+      final identity = NodeIdentity.of(node);
+      if (identity.id == node.id && identity.legacyId != null) {
+        ids[node.id] = identity.legacyId!;
+      }
+    }
+    return ids;
+  }
+
+  /// Matches the previous release's ids before the regular owner and
+  /// endpoint logic runs. No new column or copy of the private route.
+  Future<List<ProxyNode>> _matchLegacyRoutes(
+    List<ProxyNode> nodes,
+    Map<String, NodeRow> rows,
+    Map<String, String> legacyIds, {
+    String? subscriptionId,
+  }) async {
+    if (legacyIds.isEmpty || rows.isEmpty) return nodes;
+    final directIds = nodes.map((node) => node.id).toSet();
+    final candidates = <String, NodeRow>{};
+    for (final node in nodes) {
+      final legacyId = legacyIds[node.id];
+      if (legacyId == null) continue;
+      final owner = subscriptionId ?? node.subscriptionId;
+      NodeRow? owned(String id) {
+        final row = rows[id];
+        return row != null && row.subscriptionId == owner ? row : null;
+      }
+
+      if (owned(node.id) != null || owned(ownedId(node.id, owner)) != null) {
+        continue;
+      }
+      final previous = owned(legacyId) ?? owned(ownedId(legacyId, owner));
+      if (previous != null && !directIds.contains(previous.id)) {
+        candidates[node.id] = previous;
+      }
+    }
+    if (candidates.isEmpty) return nodes;
+
+    // A read error must not turn a split route into an ordinary one. Resolve
+    // all candidates before writing any secrets or changing the database.
+    final secrets = await _secrets.readAllNodeParams();
+    _rethrowFailure(secrets);
+    final byId = secrets.valueOrNull!;
+    final matches = <String, String>{};
+    for (final row in candidates.values.toSet()) {
+      final stored = NodeMapper.toDomain(
+        row,
+        secretParams: byId[row.id] ?? const <String, Object?>{},
+      );
+      final current = NodeIdentity.of(stored).id;
+      if (candidates[current]?.id == row.id) matches[current] = row.id;
+    }
+    return [
+      for (final node in nodes)
+        if (matches[node.id] case final id?) node.copyWith(id: id) else node,
+    ];
   }
 
   /// [node] under the id its owner stores it by.
@@ -181,7 +252,13 @@ class DriftNodeRepository implements NodeRepository {
       // update when nothing was wrong with it. Only survivors reach
       // `_writeSecrets`, so the keystore holds the credentials of the row that
       // was actually stored (R2).
-      final unique = NodeDuplicates.folded(nodes);
+      final folded = NodeDuplicates.folded(nodes);
+      final unique = await _matchLegacyRoutes(
+        folded,
+        rowById,
+        _legacyIds(folded),
+        subscriptionId: subscriptionId,
+      );
 
       // The ids other owners hold. A node's id is its server and nothing
       // else, so the server a user pasted by hand, or one a second
