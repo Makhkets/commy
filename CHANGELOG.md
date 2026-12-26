@@ -25,6 +25,9 @@ matching the tag out of this file and uses it as the release notes.
 - The Android notification shows session duration and opens the full server
   picker on request. Its public lock-screen version hides throughput and
   controls. The home screen reports when Android holds the blocking interface.
+- LAN sharing asks for confirmation and a local HTTP and SOCKS5 port. The
+  home screen shows the active unauthenticated listener and can stop sharing.
+  The preview warns when a backup would restore network access.
 - When an Xray JSON file contains load balancers, import and manual refresh
   explain that only the individual servers are used. Commy skips the balancers
   and their health checks.
@@ -42,6 +45,14 @@ matching the tag out of this file and uses it as the release notes.
 - XHTTP packet uploads now bound the gap between acknowledged requests.
   Closing a session cancels stalled posts after its drain period. Resetting
   the transport prevents old requests from moving to the new network.
+- Android checks port availability before saving and before replacing a live
+  configuration. Invalid restored ports cannot enable sharing on a fallback
+  port. IP lookups wait until the listener matches the saved port and scope.
+- A delayed connection or refused update no longer drops a later settings
+  change. When the old tunnel stays up, its counters and disconnect action
+  remain available.
+- Toasts leave the outer app bar controls reachable. At large text sizes a
+  long action wraps below its message.
 - Concurrent settings edits, subscription refreshes and provider address
   changes preserve independent changes. A delayed response cannot recreate
   a deleted subscription or apply an address the user did not review.

@@ -93,7 +93,10 @@ certificate. Its SHA-256 digest is
 - **Find a server.** Search across subscriptions, mark favorites and sort by
   latency or name. Open a subscription to check quota, expiry and refresh status.
 - **Decide what goes through it.** Choose global, rule-based or direct routing.
-  Configure DNS, per-app routing, local network access and rule sets.
+  Configure DNS, per-app routing and rule sets.
+- **Share with a trusted network.** Choose a local HTTP and SOCKS5 port
+  and confirm access. Other devices can use the proxy **without a password**.
+  Sharing stays enabled when you change networks. Stop it on the home screen.
 - **See what happened.** Inspect open connections, end a single transfer,
   search the redacted configuration or save a filtered log to a local file.
   Review the current session and seven days of traffic totals.
