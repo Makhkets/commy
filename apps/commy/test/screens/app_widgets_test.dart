@@ -590,6 +590,35 @@ void main() {
       expect(taps, 1);
     });
 
+    testWidgets('the first action owns only its row in a settings section',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpScreen(
+        tester,
+        Semantics(
+          container: true,
+          child: SettingsSection(
+            children: [
+              SettingsTile(title: _tileTitle, onTap: () {}),
+              SettingsTile(
+                title: _secondTileTitle,
+                selected: true,
+                onTap: () {},
+              ),
+            ],
+          ),
+        ),
+      );
+      final first = tester.getSemantics(find.text(_tileTitle));
+      expect(
+        first.rect.height,
+        tester.getSize(find.byType(SettingsTile).first).height,
+      );
+      expect(first, isSemantics(label: _tileTitle, isButton: true));
+      expect(find.bySemanticsLabel(_secondTileTitle), findsOneWidget);
+      handle.dispose();
+    });
+
     testWidgets('a row that ends in a control keeps the chevron off',
         (tester) async {
       await pumpScreen(

@@ -368,6 +368,9 @@ class SettingsTile extends StatelessWidget {
     final choice = selected ?? checked;
     final isChoice = choice != null;
     final tappable = Semantics(
+      // Otherwise the first action can inherit the bounds of the section
+      // and an accessibility tap lands in a neighbouring row.
+      container: true,
       // `InkWell` gives the node a tap action but not the button flag, so a
       // screen reader read "Маршрутизация" as a line of prose and never said
       // it could be opened. Nine of the ten rows on the settings screen were

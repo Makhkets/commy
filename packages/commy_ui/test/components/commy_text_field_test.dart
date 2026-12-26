@@ -46,6 +46,42 @@ void main() {
     expect(paragraph(tester, helper).didExceedMaxLines, isFalse);
   });
 
+  testWidgets('a labelled password and its suffix are separate controls', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    var taps = 0;
+    await pumpCommy(
+      tester,
+      size: const Size(360, 240),
+      child: CommyTextField(
+        labelText: 'Password',
+        obscureText: true,
+        suffix: CommyIconButton(
+          icon: CommyIcons.close,
+          semanticLabel: 'Clear',
+          onPressed: () => taps++,
+        ),
+      ),
+    );
+    expect(
+      tester.getSemantics(find.byType(EditableText)),
+      isSemantics(
+        label: 'Password',
+        isTextField: true,
+        isObscured: true,
+        isButton: false,
+      ),
+    );
+    final clear = find.bySemanticsLabel('Clear');
+    expect(clear, findsOneWidget);
+    expect(tester.getSemantics(clear), isSemantics(isButton: true));
+    await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+    await tester.tap(clear);
+    expect(taps, 1);
+    handle.dispose();
+  });
+
   testWidgets('the label above a field is the name it is announced by', (
     tester,
   ) async {
