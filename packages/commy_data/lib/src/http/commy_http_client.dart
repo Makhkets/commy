@@ -140,11 +140,13 @@ class CommyHttpClient {
   /// [extraHeaders] go to the host of [url] and to no other. They are the
   /// device identity (ADR-0009), promised to the subscription's host only: a
   /// redirect to another host — a CDN, a mirror, where a short link points —
-  /// is followed without them.
+  /// is followed without them. [sameOriginOnly] limits redirects to the
+  /// original protocol, host and port for IP checks.
   Future<Result<HttpTextResponse, CommyFailure>> fetchText(
     Uri url, {
     required bool throughTunnel,
     String? userAgentOverride,
+    bool sameOriginOnly = false,
     Map<String, String> extraHeaders = const <String, String>{},
     CancelToken? cancelToken,
   }) async {
@@ -163,6 +165,7 @@ class CommyHttpClient {
         HttpHeaders.userAgentHeader: userAgentOverride ?? userAgent,
         HttpHeaders.acceptHeader: '*/*',
       },
+      sameOriginOnly: sameOriginOnly,
       hostOnlyHeaders: extraHeaders,
       cancelToken: cancelToken,
     );
@@ -235,6 +238,7 @@ class CommyHttpClient {
     Uri url, {
     required bool throughTunnel,
     required Map<String, String> headers,
+    bool sameOriginOnly = false,
     Map<String, String> hostOnlyHeaders = const <String, String>{},
     CancelToken? cancelToken,
   }) {
@@ -246,6 +250,7 @@ class CommyHttpClient {
       url,
       throughTunnel: throughTunnel,
       headers: headers,
+      sameOriginOnly: sameOriginOnly,
       hostOnlyHeaders: hostOnlyHeaders,
       hops: hops,
     ).timeout(
@@ -264,6 +269,7 @@ class CommyHttpClient {
     required bool throughTunnel,
     required Map<String, String> headers,
     required Map<String, String> hostOnlyHeaders,
+    required bool sameOriginOnly,
     required _HopTokens hops,
   }) async {
     var target = url;
@@ -290,8 +296,7 @@ class CommyHttpClient {
           ),
         );
       }
-      final next = Uri.tryParse(location);
-      final resolved = next == null ? null : target.resolveUri(next);
+      final resolved = _redirectTarget(target, location);
       final scheme = resolved?.scheme.toLowerCase() ?? '';
       if (resolved == null ||
           !allowedSchemes.contains(scheme) ||
@@ -312,7 +317,32 @@ class CommyHttpClient {
           NetworkFailureMapper.insecureRedirect(url),
         );
       }
+      if (sameOriginOnly &&
+          (resolved.userInfo.isNotEmpty ||
+              resolved.scheme != url.scheme ||
+              !_sameHost(resolved, url) ||
+              resolved.port != url.port)) {
+        return Err<_Fetched, CommyFailure>(
+          NetworkFailureMapper.redirectRefused(url, 'different origin'),
+        );
+      }
       target = resolved;
+    }
+  }
+
+  // A Location header is untrusted. A malformed port can fail lazily on
+  // resolution or on the first read of Uri.port.
+  static Uri? _redirectTarget(Uri base, String location) {
+    try {
+      final next = Uri.tryParse(location);
+      if (next == null) return null;
+      final resolved = base.resolveUri(next);
+      if (resolved.hasPort && (resolved.port < 1 || resolved.port > 65535)) {
+        return null;
+      }
+      return resolved;
+    } on FormatException {
+      return null;
     }
   }
 

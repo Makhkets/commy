@@ -40,6 +40,71 @@ void main() {
       );
     });
 
+    for (final target in [
+      'https://elsewhere.example/json',
+      'https://ip.example:8443/json',
+      'https://user@ip.example/json',
+      'https://ip.example:987654321987654321987654321/json',
+    ]) {
+      test('an IP lookup refuses a redirect to $target', () async {
+        final adapter = StubHttpAdapter.text(
+          '',
+          statusCode: 302,
+          headers: {
+            'location': [target],
+          },
+        );
+        final result = await HttpIpCheckProbe(client: tunnelClient(adapter))
+            .probe(endpoint);
+        expect(result.isErr, isTrue);
+        expect(adapter.requests, hasLength(1));
+      });
+    }
+
+    test('an IP service can redirect within its own origin', () async {
+      final adapter = StubHttpAdapter((options) async {
+        if (options.uri.path == '/json') {
+          return ResponseBody.fromString(
+            '',
+            302,
+            headers: {
+              'location': ['/ip'],
+            },
+          );
+        }
+        return ResponseBody.fromString('203.0.113.7', 200);
+      });
+      final result =
+          await HttpIpCheckProbe(client: tunnelClient(adapter)).probe(endpoint);
+      expect(result.valueOrNull?.ip, '203.0.113.7');
+      expect(
+        adapter.requests.map((request) => request.uri.path),
+        ['/json', '/ip'],
+      );
+    });
+
+    test('without a proxy, even a successful direct answer is refused',
+        () async {
+      final adapter = StubHttpAdapter.text('203.0.113.7');
+      final client = CommyHttpClient(
+        directClient: Dio()..httpClientAdapter = adapter,
+      );
+      addTearDown(client.close);
+      final result = await HttpIpCheckProbe(client: client).probe(endpoint);
+      expect(result.failureOrNull, isA<ConfigInvalidFailure>());
+      expect(adapter.requests, isEmpty);
+    });
+
+    test('plain HTTP is never used for IP checks', () async {
+      final adapter = StubHttpAdapter.text('203.0.113.7');
+      final client = tunnelClient(adapter);
+      addTearDown(client.close);
+      final result = await HttpIpCheckProbe(client: client)
+          .probe(Uri.parse('http://ip.example/ip'));
+      expect(result.failureOrNull, isA<ConfigInvalidFailure>());
+      expect(adapter.requests, isEmpty);
+    });
+
     test('a dead endpoint is a failure, not an empty result', () async {
       final adapter = StubHttpAdapter.failing(DioExceptionType.connectionError);
 

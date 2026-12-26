@@ -288,6 +288,33 @@ final latencyProbeProvider = Provider<LatencyProbe>((ref) {
   return SocketLatencyProbe(echo: system.ping);
 });
 
+/// Only use the inbound that the configuration builder would create. A
+/// shared LAN listener needs no credentials. A missing keystore secret must
+/// never turn the private listener into an unauthenticated IP lookup.
+final ipCheckProxyProvider = Provider<ProxyEndpoint?>((ref) {
+  final (endpoint, port, shared) = ref.watch(
+    settingsProvider.select((data) {
+      final settings = data.asData?.value;
+      return (
+        settings?.ipCheckEndpoint,
+        settings?.mixedPort,
+        settings?.allowLan
+      );
+    }),
+  );
+  if (endpoint == null || port == null || port < 1 || port > 65535) {
+    return null;
+  }
+  if (shared ?? false) return ProxyEndpoint.loopback(port);
+  final auth = ref.watch(localProxyAuthProvider).asData?.value;
+  if (auth == null) return null;
+  return ProxyEndpoint.loopback(
+    port,
+    username: auth.username,
+    password: auth.password,
+  );
+});
+
 /// Exception E-1, the external IP check — the data half.
 ///
 /// Its own `CommyHttpClient`, aimed at the loopback inbound the config
@@ -297,20 +324,10 @@ final latencyProbeProvider = Provider<LatencyProbe>((ref) {
 /// is rebuilt when that changes; cheaper than a check that quietly reports
 /// the wrong side of the tunnel.
 final ipCheckProbeProvider = Provider<IpCheckProbe>((ref) {
-  final port = ref.watch(
-    settingsProvider.select(
-      (settings) => settings.value?.mixedPort ?? AppSettings.defaultMixedPort,
-    ),
-  );
   final info = ref.watch(appInfoProvider);
-  final auth = ref.watch(localProxyAuthProvider).value;
   final client = CommyHttpClient(
     userAgent: CommyUserAgent.honest(info.version),
-    tunnelProxy: ProxyEndpoint.loopback(
-      port,
-      username: auth?.username,
-      password: auth?.password,
-    ),
+    tunnelProxy: ref.watch(ipCheckProxyProvider),
   );
   ref.onDispose(client.close);
   return HttpIpCheckProbe(client: client);

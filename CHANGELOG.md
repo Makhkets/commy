@@ -65,6 +65,10 @@ matching the tag out of this file and uses it as the release notes.
 - Large imports parse off the UI isolate. Combining multiple Xray documents
   or pasted links no longer recopies every previous result at each step.
 - Redaction covers log tags and exported snapshots as well as messages.
+- IP checks require a local proxy and keep HTTPS redirects on the configured
+  host and port. Stored and restored service addresses use the same rules as
+  the editor. Auto selection cannot fall back to an implicit test service.
+  Clearing the rule list source also clears its update schedule.
 - Android checks downloaded rule lists before replacing a working file.
   A partial download, an HTML error page or an invalid list leaves the previous
   version in place. Scheduled refreshes recheck the selected source, interval,

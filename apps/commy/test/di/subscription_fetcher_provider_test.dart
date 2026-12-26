@@ -83,6 +83,7 @@ class _CannedHttpClient extends CommyHttpClient {
     Uri url, {
     required bool throughTunnel,
     String? userAgentOverride,
+    bool sameOriginOnly = false,
     Map<String, String> extraHeaders = const <String, String>{},
     // Wider than dio's `CancelToken?`, which this package does not import.
     Object? cancelToken,

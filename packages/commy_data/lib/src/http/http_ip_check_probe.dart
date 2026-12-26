@@ -36,7 +36,19 @@ class HttpIpCheckProbe implements IpCheckProbe {
 
   @override
   Future<Result<IpCheckResult, CommyFailure>> probe(Uri endpoint) async {
-    final response = await _client.fetchText(endpoint, throughTunnel: true);
+    // A client without a proxy may fall back to the platform's plain socket.
+    // The IP check must fail if there is no configured path into the tunnel.
+    if (_client.tunnelProxy == null ||
+        ServiceEndpoint.ip.parse(endpoint.toString()) == null) {
+      return const Err(
+        ConfigInvalidFailure('IP check requires a proxy and an HTTPS URL'),
+      );
+    }
+    final response = await _client.fetchText(
+      endpoint,
+      throughTunnel: true,
+      sameOriginOnly: true,
+    );
     final failure = response.failureOrNull;
     if (failure != null) {
       return Err<IpCheckResult, CommyFailure>(failure);
