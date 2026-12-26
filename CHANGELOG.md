@@ -29,8 +29,10 @@ matching the tag out of this file and uses it as the release notes.
   home screen shows the active unauthenticated listener and can stop sharing.
   The preview warns when a backup would restore network access.
 - The configuration tab hides server addresses by default, including TLS names
-  and transport hosts. Reveal them for the current document only. Search and
-  Copy use the displayed text. Backgrounding the app hides addresses again.
+  and addresses repeated in generated routing rules. Reveal them for the
+  current document only. Search and Copy use the displayed text. Backgrounding
+  the app hides addresses again. Large documents lay out only the lines near
+  the viewport while search and the copy button still cover the whole file.
 - When an Xray JSON file contains load balancers, import and manual refresh
   explain that only the individual servers are used. Commy skips the balancers
   and their health checks.

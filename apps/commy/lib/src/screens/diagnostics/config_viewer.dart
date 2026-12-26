@@ -1,9 +1,9 @@
 import 'package:commy/gen/strings.g.dart';
 import 'package:commy/src/router/app_routes.dart';
+import 'package:commy/src/screens/diagnostics/config_document.dart';
 import 'package:commy/src/screens/diagnostics/diagnostics_shell.dart';
 import 'package:commy_ui/commy_ui.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 /// Displays and searches the already-redacted document. No raw fields or
@@ -40,9 +40,6 @@ class ConfigViewer extends StatefulWidget {
 
 class _ConfigViewerState extends State<ConfigViewer> {
   final _query = TextEditingController();
-  final _vertical = ScrollController();
-  final _horizontal = ScrollController();
-  final GlobalKey _paragraph = GlobalKey();
   final _focus = FocusNode();
   bool _searching = false;
   List<TextSelection> _matches = const [];
@@ -69,8 +66,6 @@ class _ConfigViewerState extends State<ConfigViewer> {
   void dispose() {
     _query.dispose();
     _focus.dispose();
-    _horizontal.dispose();
-    _vertical.dispose();
     super.dispose();
   }
 
@@ -103,50 +98,11 @@ class _ConfigViewerState extends State<ConfigViewer> {
       for (final match in pattern.allMatches(widget.text))
         TextSelection(baseOffset: match.start, extentOffset: match.end),
     ];
-    _reveal();
   }
 
   void _move(int step) {
     if (_matches.isEmpty) return;
     setState(() => _current = (_current + step) % _matches.length);
-    _reveal();
-  }
-
-  // Use the painted selection to locate the hit in both axes. Unicode widths,
-  // font scaling and long unwrapped lines all vary.
-  void _reveal() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_searching || _matches.isEmpty) return;
-      final render = _paragraph.currentContext?.findRenderObject();
-      if (render is! RenderParagraph || !render.hasSize) return;
-      final boxes = render.getBoxesForSelection(_matches[_current]);
-      if (boxes.isEmpty) return;
-      final hit = boxes.first.toRect();
-      final padding = context.spacing.s3;
-      _center(_vertical, hit.top, hit.bottom, padding);
-      _center(_horizontal, hit.left, hit.right, padding);
-    });
-  }
-
-  void _center(
-    ScrollController controller,
-    double start,
-    double end,
-    double padding,
-  ) {
-    if (!controller.hasClients) return;
-    final position = controller.position;
-    final extent = position.viewportDimension;
-    if (start >= position.pixels &&
-        end + 2 * padding <= position.pixels + extent) {
-      return;
-    }
-    final target = end - start + 2 * padding > extent
-        ? start
-        : (start + end - extent) / 2 + padding;
-    position.jumpTo(
-      target.clamp(position.minScrollExtent, position.maxScrollExtent),
-    );
   }
 
   @override
@@ -235,14 +191,10 @@ class _ConfigViewerState extends State<ConfigViewer> {
               borderRadius: context.radii.cardAll,
             ),
             clipBehavior: Clip.antiAlias,
-            child: SingleChildScrollView(
-              controller: _vertical,
-              padding: EdgeInsets.all(spacing.s3),
-              child: SingleChildScrollView(
-                controller: _horizontal,
-                scrollDirection: Axis.horizontal,
-                child: _document(context),
-              ),
+            child: ConfigDocument(
+              key: ValueKey(widget.hideServers),
+              text: widget.text,
+              match: _matches.isEmpty ? null : _matches[_current],
             ),
           ),
         ),
@@ -332,44 +284,6 @@ class _ConfigViewerState extends State<ConfigViewer> {
           ),
         ],
       ],
-    );
-  }
-
-  Widget _document(BuildContext context) {
-    final colors = context.colors;
-    final style =
-        context.typography.monoSmall.copyWith(color: colors.textSecondary);
-    if (_matches.isEmpty) {
-      return SelectableText(
-        widget.text,
-        key: ValueKey(widget.hideServers),
-        style: style,
-      );
-    }
-    final active = _matches[_current];
-    return SelectionArea(
-      child: Builder(
-        builder: (context) => RichText(
-          key: _paragraph,
-          textScaler: MediaQuery.textScalerOf(context),
-          selectionRegistrar: SelectionContainer.maybeOf(context),
-          selectionColor: DefaultSelectionStyle.of(context).selectionColor,
-          text: TextSpan(
-            style: style,
-            children: [
-              TextSpan(text: active.textBefore(widget.text)),
-              TextSpan(
-                text: active.textInside(widget.text),
-                style: TextStyle(
-                  color: colors.accentOnSolid,
-                  backgroundColor: colors.accentSolid,
-                ),
-              ),
-              TextSpan(text: active.textAfter(widget.text)),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:commy/gen/strings.g.dart';
 import 'package:commy/src/screens/diagnosis/diagnosis_sheet.dart';
 import 'package:commy/src/screens/diagnostics/config_screen.dart';
+import 'package:commy/src/screens/diagnostics/config_viewer.dart';
 import 'package:commy/src/screens/diagnostics/connection_sheet.dart';
 import 'package:commy/src/screens/diagnostics/connections_screen.dart';
 import 'package:commy/src/screens/diagnostics/logs_screen.dart';
@@ -754,6 +755,44 @@ void main() {
       await tester.enterText(find.byType(SearchField), 'server');
       await settle(tester);
       await tester.tap(find.byIcon(CommyIcons.chevronDown));
+      FocusManager.instance.primaryFocus?.unfocus();
+    },
+  );
+
+  screenGolden(
+    'config_large_find',
+    screen: MediaQuery(
+      data: const MediaQueryData(
+        size: _phone,
+        textScaler: TextScaler.linear(2),
+        disableAnimations: true,
+      ),
+      child: ConfigViewer(
+        text: [
+          '{',
+          '  "outbounds": [',
+          for (var i = 1; i <= 500; i++) ...[
+            '    {',
+            '      "type": "vless",',
+            '      "tag": "node-$i",',
+            '      "server": "[server]"',
+            '    },',
+          ],
+          '    {',
+          '      "type": "direct"',
+          '    }',
+          '  ]',
+          '}',
+        ].join('\n'),
+        onCopy: () {},
+      ),
+    ),
+    status: const TunnelStatus.idle(),
+    act: (tester) async {
+      await tester.tap(find.byIcon(CommyIcons.search));
+      await settle(tester);
+      await tester.enterText(find.byType(SearchField), 'node-500');
+      await settle(tester);
       FocusManager.instance.primaryFocus?.unfocus();
     },
   );

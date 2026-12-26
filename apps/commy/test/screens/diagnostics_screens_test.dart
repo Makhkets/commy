@@ -17,7 +17,10 @@ import 'package:commy/src/widgets/toast_messenger.dart';
 import 'package:commy_core/commy_core.dart';
 import 'package:commy_domain/commy_domain.dart';
 import 'package:commy_ui/commy_ui.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -712,6 +715,120 @@ void main() {
     await settle(tester);
     expect(find.byType(SearchField), findsNothing);
     expect(find.byType(SelectableText), findsOneWidget);
+  });
+
+  testWidgets(
+      'large config lays out only nearby lines and reveals distant hits',
+      (tester) async {
+    tester.view
+      ..physicalSize = const Size(390, 650)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final document = [
+      'needle[0] first',
+      ...List.filled(10000, 'a normal line'),
+      '${'wide 世界 ' * 60}Needle[0] second',
+    ].join('\n');
+    String? copied;
+    await pump(
+      tester,
+      ConfigViewer(text: document, onCopy: () => copied = document),
+    );
+
+    Finder line(String value) => find.textContaining(value, findRichText: true);
+    expect(line('first'), findsOneWidget);
+    expect(line('second'), findsNothing);
+    expect(line('a normal line').evaluate().length, inInclusiveRange(1, 100));
+    await tester.tap(icon(CommyIcons.search));
+    await settle(tester);
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(SearchField),
+        matching: find.byType(EditableText),
+      ),
+      'needle[0]',
+    );
+    await settle(tester);
+
+    void checkHit(String name, String query) {
+      final hit = line(name);
+      expect(hit, findsOneWidget);
+      final paragraph = tester.renderObject<RenderParagraph>(hit);
+      final start = paragraph.text.toPlainText().indexOf(query);
+      expect(start, isNonNegative);
+      final boxes = paragraph.getBoxesForSelection(
+        TextSelection(baseOffset: start, extentOffset: start + query.length),
+      );
+      expect(boxes, isNotEmpty);
+      final bounds = tester.getRect(find.byType(ListView));
+      final center = paragraph.localToGlobal(boxes.first.toRect().center);
+      expect(bounds.contains(center), isTrue);
+      expect(center.dx, inInclusiveRange(0, 390));
+    }
+
+    checkHit('first', 'needle[0]');
+    await tester.tap(icon(CommyIcons.chevronDown));
+    await settle(tester);
+    expect(
+      find.text(t.diagnostics.matchPosition(current: 2, total: 2)),
+      findsOneWidget,
+    );
+    checkHit('second', 'Needle[0]');
+    expect(line('first'), findsNothing);
+    await tester.tap(icon(CommyIcons.chevronUp));
+    await settle(tester);
+    checkHit('first', 'needle[0]');
+    expect(line('second'), findsNothing);
+    await tapCopy(tester);
+    expect(copied, document);
+  });
+
+  testWidgets('large config copies selected lines with their original breaks',
+      (tester) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    String? copied;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = (call.arguments as Map<Object?, Object?>)['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    final document = [
+      'alpha',
+      'bravo',
+      'charlie',
+      ...List.filled(2000, 'not selected'),
+    ].join('\n');
+    await pump(tester, ConfigViewer(text: document, onCopy: () {}));
+    Rect bounds(String name) =>
+        tester.getRect(find.textContaining(name, findRichText: true));
+    final from = bounds('alpha').centerLeft + const Offset(1, 0);
+    final to = bounds('charlie').center;
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.down(from);
+    await tester.pump();
+    await mouse.moveTo(to);
+    await tester.pump();
+    await mouse.up();
+    await settle(tester);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await settle(tester);
+    expect(copied, startsWith('alpha\nbravo\ncharlie'));
+    expect(copied, isNot(contains('not selected')));
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await settle(tester);
+    expect(copied?.length, document.length);
+    expect(copied, document);
   });
 
   testWidgets('config search never indexes the raw credentials',
