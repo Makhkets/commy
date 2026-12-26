@@ -262,27 +262,26 @@ internal object TunnelController {
      * service confirms with the interface up and stands down if the answer
      * changed.
      *
-     * Does nothing in the ordinary case — a fresh process with no card and no
-     * kill switch, or a live service in this one.
+     * Android 11 may remove the notification without restarting the service.
+     * A start recorded on this boot is independent evidence of that loss.
+     * A clean stop, including a stop into the block, clears that start.
      */
     fun clearOrphan(context: Context) {
         if (service != null || statusState.value.state != Wire.States.IDLE) {
             return
         }
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        val marks = TunnelMarks(context)
         val orphaned = runCatching {
-            manager.activeNotifications.any { it.id == TunnelNotifications.ID_TUNNEL }
+            val manager = context.getSystemService(NotificationManager::class.java)
+            manager?.activeNotifications?.any { it.id == TunnelNotifications.ID_TUNNEL } == true
         }.getOrDefault(false)
-        if (!orphaned && !marks.lockdown) {
-            return
-        }
-        if (orphaned && marks.tunnelUp) {
-            val how = lastExit(context)
-            Log.w(TAG, "the tunnel notification outlived its process ($how); clearing it")
-            fail(Wire.Errors.CORE_CRASHED, "the tunnel stopped while the app was not running: $how")
-        } else {
-            Log.i(TAG, "no service after the last process; restoring what the kill switch needs")
+        when (TunnelMarks(context).recovery(orphaned)) {
+            TunnelRecovery.NONE -> return
+            TunnelRecovery.REPORT_LOSS -> {
+                val how = lastExit(context)
+                Log.w(TAG, "the last process stopped with an active tunnel ($how)")
+                fail(Wire.Errors.CORE_CRASHED, "the tunnel stopped with the last process: $how")
+            }
+            TunnelRecovery.CLEAR -> Log.i(TAG, "restoring what the kill switch needs")
         }
         runCatching {
             context.startService(
@@ -302,14 +301,13 @@ internal object TunnelController {
                 ?.getHistoricalProcessExitReasons(context.packageName, 0, 1)
                 ?.firstOrNull()
         }.getOrNull() ?: return "the system does not say how"
-        val what = when (info.reason) {
+        return when (info.reason) {
             ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE -> "crashed"
             ApplicationExitInfo.REASON_SIGNALED -> "killed by signal ${info.status}"
             ApplicationExitInfo.REASON_LOW_MEMORY -> "killed to free memory"
             ApplicationExitInfo.REASON_EXIT_SELF -> "exited with status ${info.status}"
             else -> "ended, reason ${info.reason}"
         }
-        return info.description?.takeIf { it.isNotBlank() }?.let { "$what: $it" } ?: what
     }
 
     // ── called from the service ───────────────────────────────────────────

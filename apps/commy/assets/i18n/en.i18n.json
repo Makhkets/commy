@@ -508,7 +508,7 @@
       "startOnBoot": "Remind after restart",
       "startOnBootHint": "A notification after the phone restarts; one tap on it connects. The tunnel can't come up without the app.",
       "killSwitch": "Kill switch",
-      "killSwitchHint": "Provided by Android: Always-on VPN with \"Block connections without VPN\". Tap to open it.",
+      "killSwitchHint": "In Android settings, turn on “Always-on VPN” and “Block connections without VPN”. If Commy stops, DNS queries may bypass the VPN until you reopen the app.",
       "killSwitchUnavailable": "This system has no VPN settings screen",
       "hideUnavailable": "Hide unreachable",
       "hideUnavailableHint": "Servers that did not answer a probe",
@@ -858,7 +858,7 @@
       "action": "Retry"
     },
     "coreCrashed": {
-      "message": "The core stopped unexpectedly",
+      "message": "The connection stopped unexpectedly",
       "action": "Open the logs"
     },
     "storage": {

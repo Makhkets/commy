@@ -9,7 +9,8 @@
 /// * the gap between tapping connect and the core's first `starting` event has
 ///   to look busy, or the button reads as dead for a few hundred milliseconds.
 ///
-/// Everything else is the core's word and is passed through untouched.
+/// Closing a native error acknowledges that event only. The raw status
+/// remains available for diagnostics and drives the blocking indicator.
 library;
 
 import 'dart:async';
@@ -276,8 +277,11 @@ final tunnelStatusProvider = Provider<TunnelStatus>((ref) {
   if (failure != null) {
     return TunnelStatus.error(failure, isBlocking: reported.isBlocking);
   }
-  if (action.isBusy && reported is TunnelIdle) {
+  if (action.isBusy && (reported is TunnelIdle || reported is TunnelError)) {
     return const TunnelStatus.starting();
+  }
+  if (reported is TunnelError && action.coreFailureDismissed) {
+    return TunnelStatus.idle(isBlocking: reported.isBlocking);
   }
   // `checking` is the one state the core never reports. It is derived here,
   // which is exactly the asymmetry scripts/check_wire_contract.py records when
@@ -524,6 +528,7 @@ class TunnelActionState {
     this.isBusy = false,
     this.isChecking = false,
     this.failure,
+    this.coreFailureDismissed = false,
     this.notice,
     this.lastCheck,
     this.lastConfig,
@@ -545,6 +550,10 @@ class TunnelActionState {
 
   /// The failure the last action produced, if it produced one.
   final CommyFailure? failure;
+
+  /// Whether this particular native error was dismissed. The native status
+  /// remains available to diagnostics, even after its banner is closed.
+  final bool coreFailureDismissed;
 
   /// A one-line success message worth showing once, e.g. the check result.
   final TunnelNotice? notice;
@@ -601,6 +610,7 @@ class TunnelActionState {
     CoreConfig? rejectedConfig,
     bool? configRefused,
     bool clearFailure = false,
+    bool? coreFailureDismissed,
     bool clearNotice = false,
     bool clearLastCheck = false,
   }) {
@@ -609,6 +619,7 @@ class TunnelActionState {
       isBusy: isBusy ?? this.isBusy,
       isChecking: isChecking ?? this.isChecking,
       failure: clearFailure ? null : failure ?? this.failure,
+      coreFailureDismissed: coreFailureDismissed ?? this.coreFailureDismissed,
       notice: clearNotice ? null : notice ?? this.notice,
       lastCheck: clearLastCheck ? null : lastCheck ?? this.lastCheck,
       lastConfig: lastConfig ?? this.lastConfig,
@@ -625,6 +636,7 @@ class TunnelActionState {
           other.isBusy == isBusy &&
           other.isChecking == isChecking &&
           other.failure == failure &&
+          other.coreFailureDismissed == coreFailureDismissed &&
           other.notice == notice &&
           other.lastCheck == lastCheck &&
           other.lastConfig == lastConfig &&
@@ -636,6 +648,7 @@ class TunnelActionState {
         isBusy,
         isChecking,
         failure,
+        coreFailureDismissed,
         notice,
         lastCheck,
         lastConfig,
@@ -747,6 +760,14 @@ class TunnelController extends Notifier<TunnelActionState> {
         }
       })
       ..listen<AsyncValue<TunnelStatus>>(coreStatusProvider, (previous, next) {
+        final before = previous?.value;
+        final after = next.value;
+        if (state.coreFailureDismissed &&
+            (before is! TunnelError ||
+                after is! TunnelError ||
+                before.failure != after.failure)) {
+          state = state.copyWith(coreFailureDismissed: false);
+        }
         if (previous?.value is TunnelConnected &&
             next.value != null &&
             next.value is! TunnelConnected &&
@@ -1234,7 +1255,12 @@ class TunnelController extends Notifier<TunnelActionState> {
   }
 
   /// Drops the last failure, e.g. when the user dismisses the banner.
-  void clearFailure() => state = state.copyWith(clearFailure: true);
+  void clearFailure() {
+    state = state.copyWith(
+      clearFailure: true,
+      coreFailureDismissed: ref.read(coreStatusProvider).value is TunnelError,
+    );
+  }
 
   /// Drops the last notice once it has been shown.
   void clearNotice() => state = state.copyWith(clearNotice: true);

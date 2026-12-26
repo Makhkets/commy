@@ -339,6 +339,21 @@ void main() {
     status: const TunnelStatus.error(CoreCrashedFailure('core exited')),
   );
 
+  screenGolden(
+    'home_interrupted',
+    screen: const HomeScreen(),
+    harness: () => CommyTestHarness(
+      nodes: nodes,
+      subscriptions: <Subscription>[subscription],
+    ),
+    seed: (harness) =>
+        harness.settingsRepository.writeSelectedNodeId('sub-1-1'),
+    status: const TunnelStatus.error(
+      CoreCrashedFailure('core exited'),
+      isBlocking: true,
+    ),
+  );
+
   // While the core comes up, with motion reduced: the first leg is half
   // drawn and still, the server's stop a ring in the transition hue.
   screenGolden(

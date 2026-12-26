@@ -81,6 +81,24 @@ void main() {
     );
   }
 
+  test('dismissal applies only to the current native failure', () async {
+    await start();
+    await connected();
+    harness.core.crash();
+    await waitFor(() => container.read(tunnelStatusProvider) is TunnelError);
+
+    tunnel().clearFailure();
+    expect(container.read(tunnelStatusProvider), isA<TunnelIdle>());
+    expect(container.read(coreStatusProvider).value, isA<TunnelError>());
+
+    harness.core.crash(const PermissionDeniedFailure());
+    await waitFor(() => container.read(tunnelStatusProvider) is TunnelError);
+    tunnel().clearFailure();
+    await connected();
+    harness.core.crash(const PermissionDeniedFailure());
+    await waitFor(() => container.read(tunnelStatusProvider) is TunnelError);
+  });
+
   group('an edit that lands while a reload is running', () {
     test('is applied by one more reload once that one is done', () async {
       await start();

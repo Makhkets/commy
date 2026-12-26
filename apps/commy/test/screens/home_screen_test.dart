@@ -164,6 +164,33 @@ void main() {
       expect(answer(t.route.error), findsOneWidget);
     });
 
+    testWidgets('closing a native failure keeps the block and the next action',
+        (tester) async {
+      await pumpHome(
+        tester,
+        status: const TunnelStatus.error(
+          CoreCrashedFailure('the process stopped'),
+          isBlocking: true,
+        ),
+      );
+      expect(find.byType(ErrorBanner), findsOneWidget);
+      final close = find.descendant(
+        of: find.byType(ErrorBanner),
+        matching: find.byIcon(CommyIcons.close),
+      );
+      await tester.ensureVisible(close);
+      await settle(tester);
+      await tester.tap(close);
+      await settle(tester);
+      expect(find.byType(ErrorBanner), findsNothing);
+      expect(find.text(t.route.blockedHint), findsOneWidget);
+      expect(answer(t.route.idle), findsOneWidget);
+      expect(
+        tester.widget<ConnectButton>(find.byType(ConnectButton)).onPressed,
+        isNotNull,
+      );
+    });
+
     testWidgets('at rest the line under the answer suggests connecting',
         (tester) async {
       await pumpHome(tester, status: const TunnelStatus.idle());

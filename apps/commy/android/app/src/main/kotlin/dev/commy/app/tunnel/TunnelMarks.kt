@@ -1,6 +1,7 @@
 package dev.commy.app.tunnel
 
 import android.content.Context
+import android.provider.Settings
 
 /**
  * Two facts about the tunnel that have to outlive the process.
@@ -25,9 +26,37 @@ internal class TunnelMarks(context: Context) : TunnelSlot.Marks {
 
     private val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
+    // A restart of the phone must not look like a crash of this process.
+    // Read only when the tunnel starts or there is a start to account for.
+    private val boot by lazy {
+        runCatching {
+            Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
+        }.getOrDefault(-1)
+    }
+
     override var tunnelUp: Boolean
         get() = prefs.getBoolean(KEY_TUNNEL_UP, false)
-        set(value) = write(KEY_TUNNEL_UP, value)
+        set(value) {
+            if (value == tunnelUp) return
+            val change = prefs.edit().putBoolean(KEY_TUNNEL_UP, value)
+            if (value) {
+                change.putInt(KEY_TUNNEL_BOOT, boot)
+            } else {
+                change.remove(KEY_TUNNEL_BOOT)
+            }
+            change.commit()
+        }
+
+    fun recovery(orphaned: Boolean): TunnelRecovery {
+        val wasUp = tunnelUp
+        return TunnelRecovery.plan(
+            tunnelUp = wasUp,
+            lockdown = lockdown,
+            orphaned = orphaned,
+            tunnelBoot = prefs.getInt(KEY_TUNNEL_BOOT, -1),
+            currentBoot = if (wasUp) boot else -1,
+        )
+    }
 
     override var lockdown: Boolean
         get() = prefs.getBoolean(KEY_LOCKDOWN, false)
@@ -42,6 +71,7 @@ internal class TunnelMarks(context: Context) : TunnelSlot.Marks {
     private companion object {
         const val FILE = "commy.tunnel"
         const val KEY_TUNNEL_UP = "tunnel_up"
+        const val KEY_TUNNEL_BOOT = "tunnel_boot"
         const val KEY_LOCKDOWN = "lockdown_seen"
     }
 }

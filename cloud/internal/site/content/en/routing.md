@@ -66,6 +66,12 @@ reachable.
 ## Kill switch
 
 On Android the kill switch is the system's: **Settings → Connection → Kill
-switch** opens “Always-on VPN” and “Block connections without VPN”. While the
-tunnel is down, Commy holds a blocking TUN so apps' DNS queries do not leave
-in the clear.
+switch** opens “Always-on VPN” and “Block connections without VPN”. On
+Android 10 and later, Commy keeps a blocking interface when you disconnect.
+A lock on the home screen means apps have no network access, even if Android
+still shows the VPN icon.
+
+If Android stops the Commy process, the system continues to block connections
+without the VPN, but DNS queries can leave over the regular network. Reopen
+Commy and check for the lock or an active connection on the home screen.
+The Android VPN icon alone cannot confirm that protection is active.
