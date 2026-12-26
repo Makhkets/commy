@@ -5,10 +5,12 @@ import 'package:commy/src/screens/home/widgets/node_menu_sheet.dart';
 import 'package:commy/src/screens/home/widgets/node_picker_sheet.dart';
 import 'package:commy/src/screens/home/widgets/node_row.dart';
 import 'package:commy/src/state/library_providers.dart';
+import 'package:commy/src/state/tunnel_controller.dart';
 import 'package:commy/src/widgets/toast_messenger.dart';
 import 'package:commy_domain/commy_domain.dart';
 import 'package:commy_ui/commy_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/commy_fonts.dart';
@@ -117,6 +119,39 @@ void main() {
       (await harness.settingsRepository.read()).valueOrNull!.allowLan,
       isFalse,
     );
+  });
+
+  testWidgets('a refused update still offers to disconnect the old listener',
+      (tester) async {
+    final harness = await pumpLibrary(
+      tester,
+      status: TunnelStatus.connected(
+        since: CommyTestHarness.now,
+        nodeId: amsterdam.id,
+        listener: (port: 8800, shared: true),
+      ),
+    );
+    final scope = ProviderScope.containerOf(
+      tester.element(find.byType(HomeScreen)),
+      listen: false,
+    );
+    // The test status reports a pre-existing tunnel. The fake itself
+    // refuses the update because it did not start this instance.
+    final accepted =
+        await scope.read(tunnelControllerProvider.notifier).reload();
+    expect(accepted, isFalse);
+    await settle(tester);
+    final labels = t.settings.connection;
+    expect(find.text(labels.lanStopFailed(port: 8800)), findsOneWidget);
+    expect(
+      tester.widget<ConnectButton>(find.byType(ConnectButton)).label,
+      t.route.disconnect,
+    );
+    await tester.ensureVisible(find.text(t.route.disconnect));
+    await tester.tap(find.text(t.route.disconnect));
+    await settle(tester);
+    expect(harness.core.stopCalls, 1);
+    expect(harness.core.startCalls, 0);
   });
 
   testWidgets('a pending setting cannot advertise a private listener',

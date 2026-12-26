@@ -22,6 +22,7 @@
   },
 
   "route": {
+    "configUnchanged": "Settings not applied",
     "blockedHint": "Network blocked until you connect",
     "stoppingHint": "Ending the session",
     "pickedByAuto": "Auto selected $name",
@@ -511,7 +512,7 @@
     },
     "connection": {
       "lanUnavailable": "This port is in use or unavailable. Choose another.",
-      "lanClosing": "Stopping sharing on port $port…",
+      "lanClosing": "Port $port is still open without a password.",
       "lanStopFailed": "Sharing could not be stopped. Port $port is still open without a password.",
       "lanPort": "HTTP and SOCKS5 port",
       "lanEdit": "Change port",

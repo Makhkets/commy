@@ -260,6 +260,33 @@ void main() {
     extra: <Override>[liveTraffic],
   );
 
+  screenGolden(
+    'lan_refused',
+    screen: const HomeScreen(),
+    harness: () => CommyTestHarness(
+      nodes: nodes,
+      subscriptions: <Subscription>[subscription],
+    ),
+    seed: (harness) =>
+        harness.settingsRepository.writeSelectedNodeId('sub-1-1'),
+    status: TunnelStatus.connected(
+      since: CommyTestHarness.now.subtract(const Duration(minutes: 42)),
+      nodeId: 'sub-1-1',
+      listener: (port: 8088, shared: true),
+    ),
+    extra: <Override>[
+      liveTraffic,
+      tunnelControllerProvider.overrideWith(
+        () => _PinnedTunnel(
+          const TunnelActionState(
+            failure: ConfigInvalidFailure('Port unavailable'),
+            configRefused: true,
+          ),
+        ),
+      ),
+    ],
+  );
+
   // Only the window above the keyboard is photographed. The Android 16
   // landscape keyboard occupies the other 285 logical pixels.
   screenGolden(

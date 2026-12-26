@@ -458,9 +458,15 @@ class _LanNotice extends ConsumerWidget {
           (true, _) => labels.lanClosing(port: port),
           _ => labels.lanNotice(port: port),
         },
-        actionLabel: revoked ? t.route.disconnect : labels.lanStop,
+        // Avoid turning a second tap on Stop sharing into a disconnect
+        // while the first tap is waiting for the running config to change.
+        actionLabel: switch ((revoked, failed)) {
+          (_, true) => t.route.disconnect,
+          (true, _) => null,
+          _ => labels.lanStop,
+        },
         onAction: () => unawaited(
-          revoked
+          failed
               ? ref.read(tunnelControllerProvider.notifier).disconnect()
               : ref.read(settingsControllerProvider.notifier).disableLan(),
         ),

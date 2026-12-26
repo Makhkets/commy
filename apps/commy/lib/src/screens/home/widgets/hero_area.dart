@@ -41,6 +41,11 @@ class HeroArea extends ConsumerWidget {
     final action = ref.watch(tunnelControllerProvider);
     final access = ref.watch(accessCheckProvider);
     final connectState = ConnectState.of(status);
+    // A refused update is folded into an error even when the previous
+    // session still owns the VPN. The next tap stops that session.
+    final reported = ref.watch(coreStatusProvider).value ?? status;
+    final stillUp = status is TunnelError &&
+        (reported is TunnelConnected || reported is TunnelChecking);
     // On Auto the stop names the server the group landed on, and says that
     // the group chose it: "Auto" alone would leave the question this stop
     // exists to answer — through what? — unanswered.
@@ -104,9 +109,11 @@ class HeroArea extends ConsumerWidget {
             ? RouteBreak.internet
             : null;
 
-    final answer = searching && status.isBlocking
-        ? t.route.blockedHint
-        : _answer(connectState, t);
+    final answer = switch ((stillUp, action.configRefused)) {
+      (true, true) => t.route.configUnchanged,
+      _ when searching && status.isBlocking => t.route.blockedHint,
+      _ => _answer(connectState, t),
+    };
     final tunnelUp = connectState.isTunnelUp;
 
     return Column(
@@ -125,12 +132,12 @@ class HeroArea extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                if (tunnelUp)
+                if (tunnelUp || stillUp)
                   MetricsStrip(
                     compact: true,
                     uplink: traffic?.uplink ?? 0,
                     downlink: traffic?.downlink ?? 0,
-                    session: _sessionOf(status, now),
+                    session: _sessionOf(stillUp ? reported : status, now),
                     isActive: true,
                     uplinkLabel: t.metrics.up,
                     sessionLabel: t.metrics.time,
@@ -179,10 +186,13 @@ class HeroArea extends ConsumerWidget {
             padding: EdgeInsets.symmetric(horizontal: spacing.s4),
             child: _MainAction(
               state: connectState,
-              onPressed:
-                  nodes.isNotEmpty || tunnelUp || connectState.isTransitional
-                      ? () => _toggle(ref)
-                      : null,
+              disconnectOnError: stillUp,
+              onPressed: nodes.isNotEmpty ||
+                      tunnelUp ||
+                      stillUp ||
+                      connectState.isTransitional
+                  ? () => _toggle(ref)
+                  : null,
             ),
           ),
           SizedBox(height: spacing.s4),
@@ -299,7 +309,13 @@ class HeroArea extends ConsumerWidget {
 /// The verb names the result (docs/04 §12). The ring and power symbol show
 /// the state. Stopping takes no tap until the core has let go.
 class _MainAction extends StatelessWidget {
-  const _MainAction({required this.state, required this.onPressed});
+  const _MainAction({
+    required this.state,
+    required this.disconnectOnError,
+    required this.onPressed,
+  });
+
+  final bool disconnectOnError;
 
   final ConnectState state;
   final VoidCallback? onPressed;
@@ -308,6 +324,7 @@ class _MainAction extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Translations.of(context);
     final label = switch (state) {
+      ConnectState.error when disconnectOnError => t.route.disconnect,
       ConnectState.idle || ConnectState.error => t.route.connect,
       ConnectState.starting => t.route.cancel,
       ConnectState.checking || ConnectState.connected => t.route.disconnect,
