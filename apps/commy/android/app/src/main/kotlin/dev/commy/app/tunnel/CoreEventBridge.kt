@@ -521,7 +521,7 @@ internal class CoreEventBridge(
         /** Caller holds the `connections` monitor. */
         private fun merge(id: String, source: Connection?, up: Long, down: Long) {
             if (source != null) {
-                connections[id] = source.toRow(id)
+                connections.putLive(id, source.closedAt) { source.toRow(id) }
                 return
             }
             // An update with no connection body carries deltas only, and only

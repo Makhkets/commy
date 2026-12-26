@@ -22,6 +22,18 @@ import org.junit.Test
 class ConnectionsTableTest {
 
     @Test
+    fun `a reset snapshot skips recent history before reading any destination`() {
+        val table = linkedMapOf<String, ConnectionRow>()
+        val live = ConnectionRow("live", "example.net", "", "direct", 10, 20, 42, "tcp")
+        table.putLive(live.id, closedAt = 0) { live }
+        table.putLive("past", closedAt = 100) { error("history must not be read") }
+
+        assertEquals(listOf(live), table.values.toList())
+        table.putLive(live.id, closedAt = 101) { error("closed rows need no metadata") }
+        assertEquals(CoreSnapshots.NO_CONNECTIONS, CoreSnapshots.encodeConnections(table.values))
+    }
+
+    @Test
     fun `a new subscriber gets the current table straight away`() = runBlocking {
         TunnelController.emitConnections(TABLE)
 

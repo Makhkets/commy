@@ -13,11 +13,15 @@ class ConnectionSheet extends StatelessWidget {
   const ConnectionSheet({
     required this.connection,
     required this.captured,
+    this.serverName,
     super.key,
   });
 
   /// The row at the time of the tap.
   final ConnectionInfo connection;
+
+  /// Human-readable server name at capture time, when the tag was known.
+  final String? serverName;
 
   /// Used to label the snapshot, including the age on that row.
   final DateTime captured;
@@ -26,13 +30,17 @@ class ConnectionSheet extends StatelessWidget {
   static Future<void> show(
     BuildContext context,
     ConnectionInfo connection,
-    DateTime captured,
-  ) {
+    DateTime captured, {
+    String? serverName,
+  }) {
     return CommySheet.show<void>(
       context: context,
       title: Translations.of(context).diagnostics.connectionTitle,
-      builder: (_) =>
-          ConnectionSheet(connection: connection, captured: captured),
+      builder: (_) => ConnectionSheet(
+        connection: connection,
+        captured: captured,
+        serverName: serverName,
+      ),
     );
   }
 
@@ -67,7 +75,9 @@ class ConnectionSheet extends StatelessWidget {
               ),
               SettingsTile(
                 title: labels.connectionOutbound,
-                subtitle: field(connection.outbound),
+                subtitle: serverName == null
+                    ? field(connection.outbound)
+                    : '$serverName\n${connection.outbound}',
                 isMonospaceSubtitle: true,
               ),
               SettingsTile(

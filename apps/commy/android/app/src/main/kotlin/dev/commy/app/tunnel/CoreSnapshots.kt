@@ -75,6 +75,23 @@ internal data class ConnectionRow(
     }
 }
 
+/**
+ * libbox includes recent history as NEW events in a reset snapshot. A
+ * nonzero ClosedAt on the connection itself is the only difference from a
+ * live row. Skip it before reading host or rule information through JNI.
+ */
+internal inline fun MutableMap<String, ConnectionRow>.putLive(
+    id: String,
+    closedAt: Long,
+    row: () -> ConnectionRow,
+) {
+    if (closedAt != 0L) {
+        remove(id)
+    } else {
+        this[id] = row()
+    }
+}
+
 internal object CoreSnapshots {
 
     /** `proxies()` answers an empty array when the core is not running. */

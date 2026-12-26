@@ -4,9 +4,11 @@ import 'package:commy/gen/strings.g.dart';
 import 'package:commy/src/router/app_routes.dart';
 import 'package:commy/src/screens/diagnostics/connection_sheet.dart';
 import 'package:commy/src/screens/diagnostics/diagnostics_shell.dart';
+import 'package:commy/src/state/library_providers.dart';
 import 'package:commy/src/state/tunnel_controller.dart';
 import 'package:commy/src/widgets/async_section.dart';
 import 'package:commy/src/widgets/settings_tile.dart';
+import 'package:commy_config/commy_config.dart';
 import 'package:commy_domain/commy_domain.dart';
 import 'package:commy_ui/commy_ui.dart';
 import 'package:flutter/material.dart';
@@ -53,6 +55,16 @@ class ConnectionsScreen extends ConsumerWidget {
     );
   }
 }
+
+// Re-index only when the library changes, not on every traffic tick.
+final Provider<Map<String, String>> _serverNames =
+    Provider.autoDispose<Map<String, String>>((ref) {
+  final nodes = ref.watch(nodesProvider).value ?? const <ProxyNode>[];
+  return {
+    for (final node in nodes)
+      SingBoxTags.forNode(node): NodeLabel.of(node).text,
+  };
+});
 
 enum _Order {
   current,
@@ -116,7 +128,7 @@ class _ConnectionListState extends ConsumerState<_ConnectionList> {
     _edit('');
   }
 
-  List<ConnectionInfo> _visible() {
+  List<ConnectionInfo> _visible(Map<String, String> names) {
     final all = widget.connections;
     if (_query.isEmpty && _order == _Order.current) {
       return all;
@@ -128,6 +140,7 @@ class _ConnectionListState extends ConsumerState<_ConnectionList> {
         entry.network,
         entry.rule,
         entry.outbound,
+        if (names[entry.outbound] case final name?) name,
       ].join(' ').toLowerCase();
       return terms.every(fields.contains);
     }
@@ -176,7 +189,8 @@ class _ConnectionListState extends ConsumerState<_ConnectionList> {
     final t = Translations.of(context);
     final labels = t.diagnostics;
     final spacing = context.spacing;
-    final rows = _visible();
+    final names = ref.watch(_serverNames);
+    final rows = _visible(names);
     final count = _query.isEmpty
         ? labels.connectionCount(count: rows.length)
         : labels.connectionMatches(
@@ -244,6 +258,7 @@ class _ConnectionListState extends ConsumerState<_ConnectionList> {
               }
               final entry = rows[index - 1];
               final age = entry.ageAt(now);
+              final serverName = names[entry.outbound];
               return Column(
                 key: ValueKey(entry.id),
                 children: [
@@ -254,11 +269,16 @@ class _ConnectionListState extends ConsumerState<_ConnectionList> {
                       rule: entry.rule.isEmpty ? labels.noRule : entry.rule,
                       outbound: entry.outbound.isEmpty
                           ? t.common.dash
-                          : entry.outbound,
+                          : serverName ?? entry.outbound,
                     ),
                     age: age.isNegative ? Duration.zero : age,
                     onTap: () => unawaited(
-                      ConnectionSheet.show(context, entry, now),
+                      ConnectionSheet.show(
+                        context,
+                        entry,
+                        now,
+                        serverName: serverName,
+                      ),
                     ),
                   ),
                 ],

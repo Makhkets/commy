@@ -24,6 +24,7 @@ void main() {
     WidgetTester tester, {
     Size size = const Size(390, 1050),
     double scale = 1,
+    List<ProxyNode> nodes = const [],
     Stream<List<ConnectionInfo>>? samples,
     Stream<TunnelStatus>? status,
   }) async {
@@ -31,7 +32,7 @@ void main() {
       ..physicalSize = size
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final harness = CommyTestHarness();
+    final harness = CommyTestHarness(nodes: nodes);
     addTearDown(harness.dispose);
     await tester.pumpWidget(
       harness.wrap(
@@ -53,6 +54,24 @@ void main() {
     );
     await settle(tester);
   }
+
+  testWidgets('a known route is searchable by name and retains its exact tag',
+      (tester) async {
+    final sample = entries.first.copyWith(outbound: 'node-local-7');
+    await pump(
+      tester,
+      nodes: [testNode(id: 'local-7', name: 'Utrecht 7')],
+      samples: Stream.value([sample, entries.last]),
+    );
+    await tester.enterText(find.byType(SearchField), 'utrecht UDP');
+    await settle(tester);
+    final row = tester.widget<ConnectionRow>(find.byType(ConnectionRow));
+    expect(row.connection.outbound, 'Utrecht 7');
+    await tester.tap(find.text(sample.host));
+    await tester.pumpAndSettle();
+    expect(find.text('Utrecht 7\nnode-local-7'), findsOneWidget);
+    expect(sample.outbound, 'node-local-7');
+  });
 
   testWidgets('search combines address, transport, outbound and rule',
       (tester) async {
