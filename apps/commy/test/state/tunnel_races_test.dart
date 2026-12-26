@@ -132,6 +132,46 @@ void main() {
     // A core that stays on "starting" until it is told otherwise.
     const slowStart = Duration(hours: 1);
 
+    test('a second tap cancels before the target lookup even finishes',
+        () async {
+      await start();
+      final firstTap = tunnel().toggle();
+      expect(container.read(tunnelStatusProvider), isA<TunnelStarting>());
+      await tunnel().toggle();
+      expect(container.read(tunnelStatusProvider), isA<TunnelIdle>());
+      expect(await firstTap, isTrue);
+      expect(harness.core.startCalls, 0);
+      expect(harness.core.stopCalls, 0);
+    });
+
+    test('a cancelled preparation does not cancel the next start', () async {
+      await start();
+      final first = tunnel().connect(nodeId: 'node-1');
+      expect(container.read(tunnelStatusProvider), isA<TunnelStarting>());
+      await tunnel().toggle();
+      final retry = tunnel().connect(nodeId: 'node-1');
+      await Future.wait([first, retry]);
+      await waitFor(
+        () => container.read(coreStatusProvider).value is TunnelConnected,
+      );
+      expect(harness.core.startCalls, 1);
+      expect(harness.core.stopCalls, 0);
+      expect(container.read(tunnelControllerProvider).isBusy, isFalse);
+    });
+
+    test('can cancel a retry while the last native state is still error',
+        () async {
+      await start();
+      harness.core.crash();
+      await waitFor(() => container.read(tunnelStatusProvider) is TunnelError);
+      final retry = tunnel().connect(nodeId: 'node-1');
+      await tunnel().toggle();
+      await retry;
+      expect(harness.core.startCalls, 0);
+      expect(harness.core.stopCalls, 0);
+      expect(container.read(tunnelControllerProvider).isBusy, isFalse);
+    });
+
     test('calls off a connect the core has not answered yet', () async {
       await start(startDelay: slowStart);
       harness.core.holdStarts();

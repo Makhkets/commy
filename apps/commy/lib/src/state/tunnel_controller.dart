@@ -717,13 +717,18 @@ class TunnelNotice {
   String toString() => 'TunnelNotice(${kind.name})';
 }
 
+/// One tap, including the time spent loading the selection and rule sets.
+/// A cancelled read can finish after the next tap has begun its own read.
+final class _StartAttempt {
+  bool submitted = false;
+  bool cancelled = false;
+}
+
 /// Connect, disconnect, switch and check.
 class TunnelController extends Notifier<TunnelActionState> {
-  /// A connect is between its tap and the core's answer.
-  bool _connecting = false;
+  _StartAttempt? _start;
 
-  /// The connect in flight was called off by a tap on the spinning button.
-  bool _cancelRequested = false;
+  bool get _connecting => _start != null;
 
   /// A stop is between its tap and the core's answer.
   bool _stopping = false;
@@ -805,15 +810,11 @@ class TunnelController extends Notifier<TunnelActionState> {
   /// send the user to the import sheet instead of showing an error about a
   /// choice they never made.
   Future<bool> connect({String? nodeId}) async {
-    final target = nodeId ?? await _connectTarget();
-    if (target == null) {
-      return false;
-    }
     if (state.isBusy) {
       return true;
     }
-    _connecting = true;
-    _cancelRequested = false;
+    final attempt = _StartAttempt();
+    _start = attempt;
     _checkEpoch++;
     state = state.copyWith(
       isBusy: true,
@@ -822,24 +823,30 @@ class TunnelController extends Notifier<TunnelActionState> {
       clearNotice: true,
       clearLastCheck: true,
     );
-    final logger = ref.read(appLoggerProvider)
-      ..info('connect requested: ${_describe(target)}', tag: _tag);
-
     try {
-      await _loadConfigInputs();
-      if (_cancelRequested) {
-        // Called off before anything was sent.
-        state = state.copyWith(isBusy: _stopping);
+      final target = nodeId ?? await _connectTarget();
+      if (attempt.cancelled) {
         return true;
       }
+      if (target == null) {
+        state = state.copyWith(isBusy: false);
+        return false;
+      }
+      final logger = ref.read(appLoggerProvider)
+        ..info('connect requested: ${_describe(target)}', tag: _tag);
+      await _loadConfigInputs();
+      if (attempt.cancelled) {
+        return true;
+      }
+      attempt.submitted = true;
       final result = await ref.read(connectUseCaseProvider)(nodeId: target);
-      if (_cancelRequested) {
+      if (attempt.cancelled) {
         // Called off while the core was starting. A stop that reached the
         // service wound the start down; one that arrived before the service
         // existed could not, and the start went ahead — so a start that
         // came back up is stopped once more. Stopping twice is harmless.
         logger.info('connect cancelled', tag: _tag);
-        _connecting = false;
+        _start = null;
         state = state.copyWith(isBusy: _stopping);
         if (result.isOk && !_stopping) {
           await disconnect();
@@ -863,10 +870,17 @@ class TunnelController extends Notifier<TunnelActionState> {
         return true;
       }
       await ref.read(selectedNodeIdProvider.notifier).select(target);
-      state = state.copyWith(isBusy: false, lastConfig: _buildPreview(target));
+      if (attempt.cancelled) {
+        state = state.copyWith(isBusy: _stopping);
+      } else {
+        state =
+            state.copyWith(isBusy: false, lastConfig: _buildPreview(target));
+      }
       return true;
     } finally {
-      _connecting = false;
+      if (identical(_start, attempt)) {
+        _start = null;
+      }
     }
   }
 
@@ -882,10 +896,18 @@ class TunnelController extends Notifier<TunnelActionState> {
     if (_stopping || (state.isBusy && !_connecting)) {
       return;
     }
-    _stopping = true;
-    if (_connecting) {
-      _cancelRequested = true;
+    final attempt = _start;
+    if (attempt != null) {
+      attempt.cancelled = true;
+      if (!attempt.submitted) {
+        // Nothing reached the core. Release the button immediately, without
+        // asking a service that might not even exist to stop.
+        _start = null;
+        state = state.copyWith(isBusy: false);
+        return;
+      }
     }
+    _stopping = true;
     _checkEpoch++;
     state = state.copyWith(
       isBusy: true,
@@ -916,10 +938,11 @@ class TunnelController extends Notifier<TunnelActionState> {
   /// which is exactly the kind of bug that only shows up under a user's
   /// finger.
   Future<bool> toggle() async {
-    final shouldStop = switch (_reportedStatus) {
-      TunnelConnected() || TunnelChecking() || TunnelStarting() => true,
-      TunnelIdle() || TunnelStopping() || TunnelError() => false,
-    };
+    final shouldStop = _connecting ||
+        switch (_reportedStatus) {
+          TunnelConnected() || TunnelChecking() || TunnelStarting() => true,
+          TunnelIdle() || TunnelStopping() || TunnelError() => false,
+        };
     if (shouldStop) {
       await disconnect();
       return true;
