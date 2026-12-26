@@ -6,6 +6,7 @@
 #   scripts/emulator_stand.sh links                          # the links, one per line
 #   scripts/emulator_stand.sh probe                          # a traffic probe, into the emulator
 #   scripts/emulator_stand.sh profile                        # a local split-DNS profile link
+#   scripts/emulator_stand.sh profile-lists                  # a local geo/ads profile link
 #   scripts/emulator_stand.sh stop
 #
 # STAND_ISOLATED=1 uses numeric node addresses and blocks all proxy egress
@@ -14,6 +15,8 @@
 # /slow?mb=N sends one MiB per second so a transfer can be inspected live.
 # Set DNS to udp://203.0.113.53 through the tunnel and udp://10.0.2.2:18553
 # directly, then run probe dns <name>.stand.test to check the chosen resolver.
+# For profile-lists set the list source to http://10.0.2.2:18555/{tag}.srs
+# before activating the profile. Never use public lists for these checks.
 #
 # Everything listens on 127.0.0.1. Inside the emulator that is 10.0.2.2 — the
 # emulator maps its gateway to the host's loopback — so nothing here is reachable
@@ -134,9 +137,10 @@ LINKS
 # A user must preview, confirm and activate this profile in the app.
 # Neither resolver URLs nor the connectivity check are shared by the link.
 profile() {
-  python3 - <<'PY'
+  python3 - "${1:-dns}" <<'PY'
 import base64
 import json
+import sys
 
 profile = {
     "v": 1,
@@ -151,9 +155,26 @@ profile = {
         ["domain_suffix:stand.test", "direct"],
     ],
 }
+if sys.argv[1] == "lists":
+    profile = {
+        "v": 1,
+        "lan": False,
+        "ads": True,
+        "name": "Stand lists",
+        "mode": "rules",
+        "rules": [
+            ["geosite:ru", "block"],
+            ["geoip:ru,private", "block"],
+            ["ip_cidr:10.0.2.2/32", "direct"],
+        ],
+    }
 data = json.dumps(profile, separators=(",", ":")).encode()
 print("commy://routing/" + base64.urlsafe_b64encode(data).decode().rstrip("="))
 PY
+}
+
+profile_lists() {
+  profile lists
 }
 
 xray_config() {
@@ -551,6 +572,10 @@ start() {
   modfile="$(cd "${CORE_DIR}" && go run ./cmd/overlaygen)" || die "overlaygen failed."
   ( cd "${CORE_DIR}" && go build -modfile="${modfile}" -tags "${tags}" \
       -ldflags "-checklinkname=0" -o "${STAND_DIR}/devbox" ./cmd/devbox ) || die "the core did not build."
+  if [[ "${ISOLATED}" == 1 ]]; then
+    ( cd "${CORE_DIR}" && go build -modfile="${modfile}" -tags "${tags}" \
+        -ldflags "-checklinkname=0" -o "${STAND_DIR}/standrules" ./cmd/standrules ) || die "the list server did not build."
+  fi
 
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
     -keyout "${STAND_DIR}/key.pem" -out "${STAND_DIR}/cert.pem" -days 30 -subj "/CN=${SNI}" \
@@ -581,6 +606,7 @@ start() {
   if [[ "${ISOLATED}" == 1 ]]; then
     setsid python3 "${REPO_ROOT}/scripts/stand_dns.py" "${DNS_DIRECT_PORT}" "${DNS_REMOTE_PORT}" \
       > "${STAND_DIR}/dns.out" 2>&1 < /dev/null & pids+=($!)
+    setsid "${STAND_DIR}/standrules" > "${STAND_DIR}/standrules.out" 2>&1 < /dev/null & pids+=($!)
   fi
   printf '%s\n' "${pids[@]}" > "${STAND_DIR}/pids"
   sleep 2
@@ -596,6 +622,7 @@ start() {
   if [[ "${ISOLATED}" == 1 ]]; then
     say "local fixtures only. In Settings > Ping set http://${BLOB_IP}/generate_204"
     echo "    DNS            udp://${DNS_IP} (tunnel), udp://10.0.2.2:${DNS_DIRECT_PORT} (direct)"
+    echo "    lists          http://10.0.2.2:18555/{tag}.srs"
   fi
   say "up. In the emulator:"
   echo "    subscription   http://10.0.2.2:${PANEL_PORT}/sub/stand"
@@ -625,5 +652,6 @@ case "${1:-}" in
   links) links ;;
   probe) probe ;;
   profile) profile ;;
-  *) die "usage: scripts/emulator_stand.sh start | stop | links | probe | profile" ;;
+  profile-lists) profile_lists ;;
+  *) die "usage: scripts/emulator_stand.sh start | stop | links | probe | profile | profile-lists" ;;
 esac

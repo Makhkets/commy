@@ -49,11 +49,14 @@ class StandConfigTest(unittest.TestCase):
         ])
         self.assertNotIn("stand.example", render("links", 1))
 
-    def test_split_profile_has_only_local_rules_and_keeps_their_priority(self):
-        link = render("profile", 1).strip()
+    def decode_profile(self, name):
+        link = render(name, 1).strip()
         self.assertRegex(link, r"^commy://routing/[a-zA-Z0-9_-]+$")
         payload = link.rsplit("/", 1)[-1]
-        profile = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        return json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+
+    def test_split_profile_has_only_local_rules_and_keeps_their_priority(self):
+        profile = self.decode_profile("profile")
         self.assertEqual(profile, {
             "v": 1, "name": "Split DNS", "mode": "rules", "lan": True, "ads": False,
             "rules": [
@@ -61,6 +64,16 @@ class StandConfigTest(unittest.TestCase):
                 ["domain:allowed.deny.stand.test", "proxy"],
                 ["domain_suffix:deny.stand.test", "block"],
                 ["domain_suffix:stand.test", "direct"],
+            ],
+        })
+
+    def test_list_profile_tests_both_sides_of_a_mixed_geoip_rule(self):
+        self.assertEqual(self.decode_profile("profile_lists"), {
+            "v": 1, "name": "Stand lists", "mode": "rules", "lan": False, "ads": True,
+            "rules": [
+                ["geosite:ru", "block"],
+                ["geoip:ru,private", "block"],
+                ["ip_cidr:10.0.2.2/32", "direct"],
             ],
         })
 
