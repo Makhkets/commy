@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:commy_domain/src/core/failure.dart';
 import 'package:commy_domain/src/core/result.dart';
 import 'package:commy_domain/src/entities/parse_outcome.dart';
@@ -14,10 +16,11 @@ abstract interface class LinkParser {
   ///
   /// Returns `Err` only when the input as a whole made no sense. A document
   /// where some entries were broken is a success with failures attached.
-  Result<ParseOutcome, CommyFailure> parse(String input);
+  /// A large document may finish off the caller's isolate. Consumers await
+  /// either form before deciding which nodes to store.
+  FutureOr<Result<ParseOutcome, CommyFailure>> parse(String input);
 
-  /// Cheap check used to light up the "paste" button when the clipboard has
-  /// something we can read.
+  /// Cheap check for callers that do not need a count or a list of nodes.
   bool canParse(String input);
 
   /// Renders [node] back into a protocol link, for sharing and for QR codes.

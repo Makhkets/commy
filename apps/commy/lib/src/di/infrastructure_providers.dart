@@ -18,7 +18,7 @@ import 'package:commy/src/platform/document_writer.dart';
 import 'package:commy/src/platform/file_picker_backup_files.dart';
 import 'package:commy/src/platform/flutter_clipboard.dart';
 import 'package:commy_config/commy_config.dart'
-    show CommyLinkParser, ConfigPlatform;
+    show BackgroundLinkParser, ConfigPlatform;
 import 'package:commy_core/commy_core.dart';
 import 'package:commy_data/commy_data.dart';
 import 'package:commy_domain/commy_domain.dart';
@@ -156,7 +156,8 @@ final backupCipherProvider = Provider<BackupCipher>(
 );
 
 /// Parses every link scheme and every subscription body shape we support.
-final linkParserProvider = Provider<LinkParser>((ref) => CommyLinkParser());
+final linkParserProvider =
+    Provider<LinkParser>((ref) => BackgroundLinkParser());
 
 /// The keystore wrapper the repositories write credentials through.
 final secretVaultProvider = Provider<SecretVault>(

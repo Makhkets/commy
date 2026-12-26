@@ -36,7 +36,7 @@ class ImportLinksUseCase {
     String? groupId,
   }) async {
     try {
-      final parsed = parser.parse(input);
+      final parsed = await parser.parse(input);
       final parseFailure = parsed.failureOrNull;
       if (parseFailure != null) {
         return Err<ParseOutcome, CommyFailure>(parseFailure);

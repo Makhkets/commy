@@ -19,22 +19,23 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 final importControllerProvider =
     NotifierProvider<ImportController, ImportState>(ImportController.new);
 
-/// Whatever the clipboard held when the import sheet was opened.
-///
-/// Read once, on open, and shown before anything is pasted. Nothing polls the
-/// clipboard in the background — that is a permission-shaped promise as much
-/// as a privacy one.
-final clipboardPreviewProvider = FutureProvider<ClipboardPreview>((ref) async {
+/// One read for the first-run offer or the import sheet. The raw clipboard
+/// leaves provider state when the last visible consumer goes away.
+final FutureProvider<ClipboardPreview> clipboardPreviewProvider =
+    FutureProvider.autoDispose<ClipboardPreview>((ref) async {
   final result = await ref.read(clipboardProvider).read();
+  if (!ref.mounted) {
+    return ClipboardPreview.empty;
+  }
   final text = result.valueOrNull?.trim() ?? '';
   if (text.isEmpty) {
     return ClipboardPreview.empty;
   }
   final parser = ref.read(linkParserProvider);
-  if (!parser.canParse(text)) {
-    return ClipboardPreview.empty;
-  }
-  final parsed = parser.parse(text).valueOrNull ?? ParseOutcome.empty;
+  // The preview needs an exact count. Parsing once avoids decoding a large
+  // base64 clipboard on the UI isolate just to decide whether to parse it.
+  final resultFromParser = await parser.parse(text);
+  final parsed = resultFromParser.valueOrNull ?? ParseOutcome.empty;
   if (!parsed.hasNodes) {
     return ClipboardPreview.empty;
   }

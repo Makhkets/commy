@@ -126,7 +126,7 @@ class AddSubscriptionUseCase {
         );
       }
 
-      final parsed = parser.parse(payload.body);
+      final parsed = await parser.parse(payload.body);
       final parseFailure = parsed.failureOrNull;
       if (parseFailure != null) {
         return Err<SubscriptionSyncResult, CommyFailure>(parseFailure);

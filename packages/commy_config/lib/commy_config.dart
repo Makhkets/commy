@@ -10,6 +10,7 @@
 /// separate change with its own matrix run, not a drive-by edit here.
 library;
 
+export 'src/background_link_parser.dart';
 export 'src/builder/clash_api_options.dart';
 export 'src/builder/config_build_result.dart';
 export 'src/builder/config_platform.dart';
