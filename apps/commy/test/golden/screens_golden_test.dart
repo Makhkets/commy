@@ -10,12 +10,14 @@ import 'package:commy/src/screens/diagnostics/stats_screen.dart';
 import 'package:commy/src/screens/home/home_screen.dart';
 import 'package:commy/src/screens/home/widgets/node_picker_sheet.dart';
 import 'package:commy/src/screens/home/widgets/user_agent_sheet.dart';
+import 'package:commy/src/screens/import/import_result_panel.dart';
 import 'package:commy/src/screens/import/qr_scan_sheet.dart';
 import 'package:commy/src/screens/settings/about_screen.dart';
 import 'package:commy/src/screens/settings/backup_password_sheet.dart';
 import 'package:commy/src/screens/settings/routing_screen.dart';
 import 'package:commy/src/screens/settings/service_address_sheet.dart';
 import 'package:commy/src/screens/settings/settings_screen.dart';
+import 'package:commy/src/state/import_controller.dart';
 import 'package:commy/src/state/measurement_controller.dart';
 import 'package:commy/src/state/measurement_report.dart';
 import 'package:commy/src/state/service_endpoint.dart';
@@ -35,6 +37,7 @@ import '../support/commy_fonts.dart';
 import '../support/commy_test_app.dart';
 import '../support/connection_fixtures.dart';
 import '../support/fake_scanner.dart';
+import '../support/xray_fixture.dart';
 
 /// A photograph of each screen, in both themes.
 ///
@@ -290,6 +293,28 @@ void main() {
       await tester.tap(find.byIcon(CommyIcons.favorite).first);
       await settle(tester);
       FocusManager.instance.primaryFocus?.unfocus();
+    },
+  );
+
+  screenGolden(
+    'import_xray_members',
+    size: const Size(390, 320),
+    screen: const Scaffold(
+      body: Align(
+        alignment: Alignment.bottomCenter,
+        child: CommySheetSurface(child: ImportResultPanel()),
+      ),
+    ),
+    act: (tester) async {
+      final scope = ProviderScope.containerOf(
+        tester.element(find.byType(ImportResultPanel)),
+        listen: false,
+      );
+      await scope
+          .read(importControllerProvider.notifier)
+          .importText(xrayWithBalancer);
+      await settle(tester);
+      expect(scope.read(importControllerProvider).succeeded, isTrue);
     },
   );
 

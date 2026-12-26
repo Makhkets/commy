@@ -186,6 +186,7 @@
       "unreadable": "The file could not be read"
     },
     "result": {
+      "xrayBalancers": "Commy imports the servers individually and skips Xray load balancing and its health checks.",
       "imported(plural, param=count)": {
         "one": "Imported $count server",
         "other": "Imported $count servers"

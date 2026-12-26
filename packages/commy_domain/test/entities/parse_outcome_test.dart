@@ -31,6 +31,21 @@ void main() {
     expect(ParseOutcome.combine(const []), ParseOutcome.empty);
   });
 
+  test('a routing notice survives a batch and a deduplicated copy', () {
+    const source = ParseOutcome(nodes: [first], hasXrayBalancers: true);
+    final batch = ParseOutcome.combine([
+      ParseOutcome.empty,
+      source,
+      const ParseOutcome(nodes: [first]),
+    ]);
+    final distinct = batch.copyWith(nodes: [first]);
+    expect(distinct, source);
+    expect(distinct.hashCode, source.hashCode);
+    expect(distinct.hasFailures, isFalse);
+    expect(source.merge(ParseOutcome.empty).hasXrayBalancers, isTrue);
+    expect(distinct.copyWith(hasXrayBalancers: false), isNot(source));
+  });
+
   test('merging a pair leaves the input lists intact', () {
     final original = [first];
     final result = ParseOutcome(nodes: original).merge(

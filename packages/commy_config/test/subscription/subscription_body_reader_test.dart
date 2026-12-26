@@ -380,6 +380,40 @@ void main() {
       expect(result.nodes.last.sortIndex, count + 7);
     });
 
+    test('flags Xray balancing once without counting a skipped server', () {
+      final document = config('Pool', [
+        vless('edge-1', 'west.example.test'),
+        vless('edge-2', 'east.example.test'),
+      ]);
+      expect(reader.read(jsonEncode(document)).hasXrayBalancers, isFalse);
+      final routing = <String, Object?>{'balancers': <Object>[]};
+      document['routing'] = routing;
+      expect(reader.read(jsonEncode(document)).hasXrayBalancers, isFalse);
+      routing['balancers'] = [
+        {
+          'tag': 'pool',
+          'selector': ['edge-'],
+          'strategy': {'type': 'roundRobin'},
+        },
+      ];
+      document['observatory'] = {'probeURL': 'https://ignored.example.test/'};
+      final mixed = jsonEncode([
+        document,
+        config('Other', [vless('single', 'other.example.test')]),
+      ]);
+      final result = reader.read(base64.encode(utf8.encode(mixed)));
+      expect(result.hasXrayBalancers, isTrue);
+      expect(result.nodes, hasLength(3));
+      expect(result.hasFailures, isFalse);
+      for (final node in result.nodes) {
+        expect(node.params.toString(), isNot(contains('ignored.example.test')));
+      }
+      document.remove('remarks');
+      expect(reader.read(jsonEncode(document)).hasXrayBalancers, isTrue);
+      document['outbounds'] = <Object>[];
+      expect(reader.read(jsonEncode(document)).hasXrayBalancers, isFalse);
+    });
+
     test('reads every configuration of the array, named by its remarks', () {
       final outcome = reader.read(
         jsonEncode(<Map<String, Object?>>[

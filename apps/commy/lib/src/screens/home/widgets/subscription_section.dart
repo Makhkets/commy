@@ -260,16 +260,18 @@ class SubscriptionSection extends ConsumerWidget {
       // it is the line nobody reads — the owner kept pressing refresh to see
       // whether anything had happened.
       final done = ref.read(subscriptionControllerProvider);
+      final hasNotice = done.servedByMirror || done.hasXrayBalancers;
+      final summary = done.servedByMirror
+          ? t.subscription.recovery.viaMirror
+          : t.subscription.refreshed(count: done.importedCount ?? 0);
       ToastMessenger.show(
         context,
-        // A mirror answering is a success with news in it: the address
-        // itself is in trouble, and the user should hear it before the
-        // mirrors run out too.
-        message: done.servedByMirror
-            ? t.subscription.recovery.viaMirror
-            : t.subscription.refreshed(count: done.importedCount ?? 0),
-        tone: done.servedByMirror ? CommyTone.info : CommyTone.connected,
-        icon: done.servedByMirror ? CommyIcons.info : CommyIcons.success,
+        message: [
+          summary,
+          if (done.hasXrayBalancers) t.import.result.xrayBalancers,
+        ].join('\n'),
+        tone: hasNotice ? CommyTone.info : CommyTone.connected,
+        icon: hasNotice ? CommyIcons.info : CommyIcons.success,
       );
       return;
     }

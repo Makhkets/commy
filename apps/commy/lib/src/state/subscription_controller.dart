@@ -28,6 +28,7 @@ class SubscriptionActionState {
     this.failure,
     this.importedCount,
     this.servedByMirror = false,
+    this.hasXrayBalancers = false,
   });
 
   /// Nothing in flight.
@@ -47,6 +48,9 @@ class SubscriptionActionState {
   /// the toast, since it is the first sign the address is in trouble.
   final bool servedByMirror;
 
+  /// Whether this manual refresh extracted members from Xray routing groups.
+  final bool hasXrayBalancers;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -54,11 +58,17 @@ class SubscriptionActionState {
           other.refreshingId == refreshingId &&
           other.failure == failure &&
           other.importedCount == importedCount &&
-          other.servedByMirror == servedByMirror;
+          other.servedByMirror == servedByMirror &&
+          other.hasXrayBalancers == hasXrayBalancers;
 
   @override
-  int get hashCode =>
-      Object.hash(refreshingId, failure, importedCount, servedByMirror);
+  int get hashCode => Object.hash(
+        refreshingId,
+        failure,
+        importedCount,
+        servedByMirror,
+        hasXrayBalancers,
+      );
 
   @override
   String toString() => 'SubscriptionActionState($refreshingId, $failure)';
@@ -125,6 +135,7 @@ class SubscriptionController extends Notifier<SubscriptionActionState> {
     state = SubscriptionActionState(
       importedCount: synced?.importedCount ?? 0,
       servedByMirror: synced?.servedBy == RecoverySource.mirror,
+      hasXrayBalancers: synced?.outcome.hasXrayBalancers ?? false,
     );
     return true;
   }

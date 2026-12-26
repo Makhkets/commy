@@ -332,9 +332,15 @@ class SubscriptionBodyReader {
       groupId: groupId,
       startIndex: startIndex,
     );
+    // Import the servers without promising an equivalent selector or
+    // opening a health-check address supplied by the configuration.
+    final routing = MapRead.object(document, const ['routing']);
+    final hasBalancers = outcome.hasNodes &&
+        routing != null &&
+        MapRead.objectList(routing, const ['balancers']).isNotEmpty;
     final remarks = MapRead.text(document, <String>['remarks']);
     if (remarks == null) {
-      return outcome;
+      return hasBalancers ? outcome.copyWith(hasXrayBalancers: true) : outcome;
     }
     // The failures are named the same way. Every panel template tags its
     // outbound `proxy`, so a list of refusals read "proxy: …" once per
@@ -342,6 +348,7 @@ class SubscriptionBodyReader {
     final single = servers.length == 1;
     String named(String own) => single ? remarks : '$remarks $own';
     return outcome.copyWith(
+      hasXrayBalancers: hasBalancers,
       nodes: <ProxyNode>[
         for (final node in outcome.nodes) node.copyWith(name: named(node.name)),
       ],

@@ -12,6 +12,7 @@ class ParseOutcome {
   const ParseOutcome({
     this.nodes = const <ProxyNode>[],
     this.failures = const <ImportFailure>[],
+    this.hasXrayBalancers = false,
   });
 
   /// Collects a batch in one pass, preserving the order of each list.
@@ -21,11 +22,17 @@ class ParseOutcome {
   factory ParseOutcome.combine(Iterable<ParseOutcome> parts) {
     final nodes = <ProxyNode>[];
     final failures = <ImportFailure>[];
+    var hasXrayBalancers = false;
     for (final part in parts) {
       nodes.addAll(part.nodes);
       failures.addAll(part.failures);
+      hasXrayBalancers = hasXrayBalancers || part.hasXrayBalancers;
     }
-    return ParseOutcome(nodes: nodes, failures: failures);
+    return ParseOutcome(
+      nodes: nodes,
+      failures: failures,
+      hasXrayBalancers: hasXrayBalancers,
+    );
   }
 
   /// An outcome with nothing in it.
@@ -36,6 +43,10 @@ class ParseOutcome {
 
   /// Everything that did not, with a reason attached.
   final List<ImportFailure> failures;
+
+  /// Xray routing groups whose members were imported as individual servers.
+  /// This is a notice for the import report, never a skipped server.
+  final bool hasXrayBalancers;
 
   /// Whether anything at all was imported.
   bool get hasNodes => nodes.isNotEmpty;
@@ -50,10 +61,12 @@ class ParseOutcome {
   ParseOutcome copyWith({
     List<ProxyNode>? nodes,
     List<ImportFailure>? failures,
+    bool? hasXrayBalancers,
   }) {
     return ParseOutcome(
       nodes: nodes ?? this.nodes,
       failures: failures ?? this.failures,
+      hasXrayBalancers: hasXrayBalancers ?? this.hasXrayBalancers,
     );
   }
 
@@ -61,12 +74,16 @@ class ParseOutcome {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is ParseOutcome &&
+          other.hasXrayBalancers == hasXrayBalancers &&
           Structural.listEquals(other.nodes, nodes) &&
           Structural.listEquals(other.failures, failures);
 
   @override
-  int get hashCode =>
-      Object.hash(Structural.listHash(nodes), Structural.listHash(failures));
+  int get hashCode => Object.hash(
+        Structural.listHash(nodes),
+        Structural.listHash(failures),
+        hasXrayBalancers,
+      );
 
   @override
   String toString() =>

@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import '../support/commy_test_app.dart';
+import '../support/xray_fixture.dart';
 
 /// Queue item #16. This panel is the only report an import ever produces: it
 /// is shown once, the user closes it, and there is no import history to go
@@ -220,6 +221,20 @@ void main() {
     // the parser refused, and it refused neither of these.
     expect(importState(tester).outcome!.failures, isEmpty);
     expect(find.text(t.import.result.showSkipped), findsNothing);
+  });
+
+  testWidgets('Xray groups report two usable servers and one limitation',
+      (tester) async {
+    await pumpPanel(tester);
+    await importText(tester, xrayWithBalancer);
+
+    expect(stored(), hasLength(2));
+    expect(find.text(t.import.result.imported(count: 2)), findsOneWidget);
+    expect(find.text(t.import.result.xrayBalancers), findsOneWidget);
+    expect(find.text(t.import.result.showSkipped), findsNothing);
+    expect(find.textContaining('ignored.example.test'), findsNothing);
+    expect(find.textContaining('demo'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('a partial import reports both halves', (tester) async {

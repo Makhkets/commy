@@ -109,6 +109,15 @@ class ImportResultPanel extends ConsumerWidget {
               ),
             ],
           ),
+          if (outcome.hasXrayBalancers) ...<Widget>[
+            SizedBox(height: spacing.s2),
+            Text(
+              t.import.result.xrayBalancers,
+              style: context.typography.body.copyWith(
+                color: context.colors.textSecondary,
+              ),
+            ),
+          ],
           if (state.failedSubscriptions > 0) ...<Widget>[
             SizedBox(height: spacing.s2),
             // A batch that half worked: what came in is above, and the codes

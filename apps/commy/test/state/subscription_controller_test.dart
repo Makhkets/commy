@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/commy_test_app.dart';
+import '../support/xray_fixture.dart';
 
 /// The card's menu stays usable while its refresh spinner turns, and on a
 /// slow link that is seconds. What the menu does in them must leave the
@@ -59,6 +60,23 @@ void main() {
 
   String? refreshingId() =>
       container.read(subscriptionControllerProvider).refreshingId;
+
+  test('the manual refresh reports only the current panel limitations',
+      () async {
+    fetcher.body = xrayWithBalancer;
+    panel.complete();
+    expect(await controller().refresh('sub-1'), isTrue);
+    final report = container.read(subscriptionControllerProvider);
+    expect(report.importedCount, 2);
+    expect(report.hasXrayBalancers, isTrue);
+
+    fetcher.body = link;
+    expect(await controller().refresh('sub-1'), isTrue);
+    expect(
+      container.read(subscriptionControllerProvider).hasXrayBalancers,
+      isFalse,
+    );
+  });
 
   test('collapsing the card mid-refresh keeps its spinner', () async {
     final refreshing = controller().refresh('sub-1');
@@ -141,7 +159,7 @@ class _SlowPanel implements SubscriptionFetcher {
 
   final Future<void> answer;
 
-  final String body;
+  String body;
 
   int calls = 0;
 
