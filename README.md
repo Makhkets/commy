@@ -3,7 +3,8 @@
 # Commy
 
 **An open-source proxy client for your own servers.**
-Android · iOS · Windows · macOS · Linux
+
+[Download the Android alpha](https://github.com/Makhkets/commy/releases) · [Roadmap](docs/07-roadmap.md) · [Changelog](CHANGELOG.md)
 
 [![RU README](https://img.shields.io/badge/README-RU-blue.svg)](readme_ru.md)
 
@@ -48,8 +49,8 @@ Android · iOS · Windows · macOS · Linux
 </tr>
 <tr>
 <td align="center"><sub><b>Diagnosis.</b> The same line through name, port, TLS and a request — the cross marks the layer that failed.</sub></td>
-<td align="center"><sub><b>Routing.</b> Global, by rules or direct; rules in order of priority.</sub></td>
-<td align="center"><sub><b>Settings.</b> Every request Commy may make on its own is listed, and off until you turn it on.</sub></td>
+<td align="center"><sub><b>Routing.</b> Choose a mode and set the order of your rules.</sub></td>
+<td align="center"><sub><b>Settings.</b> Review network destinations and control optional requests.</sub></td>
 </tr>
 </table>
 
@@ -59,80 +60,61 @@ Android · iOS · Windows · macOS · Linux
 
 ---
 
-## What Commy is
+## Get connected
 
-A client that connects you to **your own** servers over VLESS/Reality, VMess, Trojan,
-Shadowsocks, Hysteria2, TUIC, WireGuard and ShadowTLS — with an interface that does
-not feel like filling in a JSON form.
+1. Install the [Android alpha](https://github.com/Makhkets/commy/releases).
+2. Tap **+** and add a subscription URL, paste a server link, scan a QR code or open a file.
+3. Pick a server or choose **Auto**. Tap the power button and approve the Android VPN prompt.
+4. Check the result below the server name. Connecting establishes the tunnel. A
+   separate request checks whether the server can reach the test destination.
 
-Built on the [sing-box](https://github.com/SagerNet/sing-box) core with a
-[Flutter](https://flutter.dev) interface, so every platform runs the same code and
-behaves the same way.
-
-## What Commy is not
-
-**Commy is not a VPN service.** This is a hard product boundary, not marketing:
-
-- we do not run servers and do not sell access;
-- there are no built-in free configs and no catalogue of public servers — the app is
-  empty until you import something;
-- there are no accounts, no backend, no telemetry.
-
-One thing does identify an installation, and it is said here rather than left
-to be found: subscription requests carry an `x-hwid` header — a random UUID made
-on this install, not a hardware serial — because panels that limit devices per
-subscription answer a client without one with a placeholder instead of servers.
-It goes to the subscription host you entered and nowhere else, and Settings →
-Device identifier turns it off or resets it.
+Commy connects to servers you own or have permission to use. It ships with an
+empty server list. The project provides no servers, access plans or user accounts.
 
 ## Status
 
-**Alpha.** Pre-release APKs are cut from tags and published on
-[Releases](https://github.com/Makhkets/commy/releases); there is no store listing yet.
-From `v0.1.0-alpha.9` on, releases are signed with the project's key, so updates
-install over each other. To check a download:
-`apksigner verify --print-certs commy-<version>.apk` must print the certificate
-SHA-256 `49f1018be3c298a94cdba9a4a92737300680562b7be095ddd4fe3e2e42d3882e`.
+The Android app is in **alpha**. The screenshots and feature list describe
+`main`. Check the [changelog](CHANGELOG.md) for what is in each published build.
 
-| Platform | State |
+| Platform | Availability |
 |---|---|
-| **Android** | Milestone M1 done: nine protocols carry traffic against live servers, on emulators and on a real phone |
-| **iOS** | Not started — [milestone M4](docs/07-roadmap.md), the project's main risk |
-| **Windows** | Not started — planned for 1.1 |
-| **macOS**, **Linux** | Not started — planned for 1.2 |
+| Android 7.0 and later | APKs for ARM64 and ARMv7 on [GitHub Releases](https://github.com/Makhkets/commy/releases). The development build also supports x86-64 emulators. |
+| iOS | [Milestone M4](docs/07-roadmap.md). The native tunnel and device validation are pending. |
+| Windows | Planned for 1.1 |
+| macOS and Linux | Planned for 1.2 |
 
-What exists today: six Dart packages behind 1,544 tests, the sing-box core built for
-three Android ABIs, the Android tunnel (`VpnService`, all 15 `PlatformInterface`
-methods, boot receiver, quick-settings tile, Doze handling), every application
-screen, deep links for six URL schemes, and Russian/English localization.
+Releases since `v0.1.0-alpha.9` use the project signing key. Run
+`apksigner verify --print-certs commy-<version>.apk` to check the signing
+certificate. Its SHA-256 digest is
+`49f1018be3c298a94cdba9a4a92737300680562b7be095ddd4fe3e2e42d3882e`.
 
-What is honestly missing: the tunnel has never carried traffic from a real server,
-so none of milestone M1's four acceptance criteria can be ticked yet. Routing
-sub-screens (DNS, per-app, rule sets) are modelled and generated but have no UI.
-Progress is tracked in [the roadmap](docs/07-roadmap.md).
+## What you can do
 
-## Why another client
+- **Find a server.** Search across subscriptions, mark favorites and sort by
+  latency or name. Open a subscription to check quota, expiry and refresh status.
+- **Decide what goes through it.** Choose global, rule-based or direct routing.
+  Configure DNS, per-app routing, local network access and rule sets.
+- **See what happened.** Inspect open connections, end a single transfer,
+  search the redacted configuration or save a filtered log to a local file.
+  Review the current session and seven days of traffic totals.
+- **Move to a new phone.** Export a password-protected backup. Review its
+  contents before replacing the library on the receiving device.
 
-| Client | The gap |
-|---|---|
-| v2rayNG, NekoBox | Android only |
-| sing-box official | Excellent core, minimal interface |
-| Hiddify | All platforms, but a dense interface |
-| Happ, INCY | Great UX — **closed source** |
+## Privacy and limitations
 
-Nothing today combines good UX, all five platforms **and** open source. For software
-that carries all of your traffic, being auditable is not a nice-to-have.
-
-## Principles
-
-1. **Your servers or nothing.** No bundled configs, no affiliate integrations.
-2. **Quiet on the network.** Zero outbound requests you did not ask for. Exactly four
-   optional exceptions, all listed on one settings screen: three you trigger, and
-   address recovery for a subscription whose provider signed it — off with one switch.
-3. **Transparency over convenience.** Every generated config can be opened and read.
-4. **Same behaviour everywhere.** A routing rule written on your phone works
-   identically on your laptop.
-5. **No ads, no paid tiers, no accounts.**
+- Commy has no telemetry. **Settings → Silence on the wire** lists optional
+  network features and their destinations. The connectivity test in **Ping**
+  and the IP check have separate targets. Only a manual check can request your IP.
+- Subscription requests can include `x-hwid`, a random value created for this
+  installation. Some panels require it. Disable or reset it under
+  **Settings → Device identifier**.
+- Server credentials and subscription URLs use secure storage. The SQLite
+  metadata file is unencrypted. See [ADR-0007](docs/adr/0007-database-encryption.md).
+- With Android's **Block connections without VPN** enabled, the home screen
+  shows a lock when Commy holds a blocking interface. If the process dies,
+  DNS queries can leave over the regular network until the service returns.
+  Reopen Commy and check the status. See the [Android test results](docs/09-security-privacy.md)
+  and [ADR-0016](docs/adr/0016-blocking-tun-under-lockdown.md).
 
 ## Protocols
 
@@ -151,15 +133,9 @@ clipboard. Subscription responses are read as a plain list, base64, Clash YAML o
 sing-box JSON, and `subscription-userinfo` headers become the quota and expiry shown
 on the card.
 
-## Planned features
-
-Connect to your own servers with live traffic stats · subscription import with quota
-and expiry tracking · QR, deep link and file import · latency testing and automatic
-best-node selection · rule-based routing with geoip/geosite · per-app split
-tunnelling · DNS control with leak protection · kill switch · live logs and active
-connection inspection · dark and light themes · Russian and English.
-
-Full catalogue with milestones: [docs/07-roadmap.md](docs/07-roadmap.md)
+The interface is built with [Flutter](https://flutter.dev) and the network
+core uses [sing-box](https://github.com/SagerNet/sing-box). The app includes
+English and Russian, with slate, black, light and system appearance options.
 
 ## Documentation
 
@@ -183,14 +159,17 @@ are in English.
 | | |
 |---|---|
 | Flutter | 3.44.8 (ships Dart 3.12.2) |
-| Go | 1.24+ |
-| JDK | 17 — Android Gradle Plugin will not accept 21 |
+| Go | 1.26.8, as pinned in [core/go.mod](core/go.mod) |
+| JDK | 17 (used in CI) |
 | Android SDK | platform 36, build-tools 36.0.0 |
 | Android NDK | **28.0.13004108** — the version sing-box builds with |
 
 **Build**
 
 ```bash
+# Use the Flutter and Dart SDKs pinned in .fvmrc
+fvm install
+
 # 1. the sing-box core -> apps/commy/android/app/libs/libbox.aar
 #    gomobile recompiles the whole core once per ABI, so start with one
 COMMY_ANDROID_ABIS=android/arm64 scripts/build_core.sh android
@@ -198,13 +177,13 @@ COMMY_ANDROID_ABIS=android/arm64 scripts/build_core.sh android
 # 2. the Dart side. melos must be on PATH, not merely a dev_dependency: its
 #    scripts shell out to `melos exec`, and `dart run melos run <script>` cannot
 #    resolve that from inside itself. Activate the version pubspec.yaml pins.
-dart pub get
-dart pub global activate melos 6.3.3   # then add ~/.pub-cache/bin to PATH
+fvm dart pub get
+fvm dart pub global activate melos 6.3.3   # then add ~/.pub-cache/bin to PATH
 melos bootstrap
 melos run gen --no-select              # drift + slang codegen
 
 # 3. run it
-cd apps/commy && flutter run -d <device>
+cd apps/commy && fvm flutter run -d <device>
 ```
 
 `--no-select` is only needed in a non-interactive shell: any `melos run` whose
@@ -227,8 +206,14 @@ produces a `go.sum` that only breaks later, at compile time.
 ```bash
 melos run analyze --no-select          # static analysis; warnings are errors
 melos run test --no-select             # unit and widget tests
-python scripts/check_wire_contract.py  # Dart <-> Kotlin channel contract
+melos run test:golden --no-select      # visual checks on Linux
+python3 scripts/check_wire_contract.py # Dart and Kotlin channel contract
+python3 scripts/test_emulator_stand.py # loopback-only test server
 ```
+
+For a device test without a subscription, use the
+[isolated emulator setup](docs/18-emulator-testing.md). For an x86-64 emulator
+build the core with `COMMY_ANDROID_ABIS=android/amd64`.
 
 ## Contributing
 

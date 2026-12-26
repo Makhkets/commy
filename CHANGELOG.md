@@ -10,6 +10,51 @@ matching the tag out of this file and uses it as the release notes.
 
 ## [Unreleased]
 
+### Added
+
+- Mark servers as favorites, filter by several search terms and sort by name or
+  latency. Favorites stay with the same server across refreshes and backups.
+- Search settings, jump to nested screens and edit the IP lookup and proxy
+  check destinations separately.
+- Select a day in the seven-day traffic chart, review the totals or clear the
+  local history. The chart reflects new traffic between database writes.
+- Find a live connection by host, network, rule or server. Review a snapshot of
+  its details and end just that connection after confirmation.
+- Search a redacted configuration, jump between matches and save the current
+  filtered log view as a text file through the Android file picker.
+- The Android notification shows session duration. Its public lock-screen
+  version hides throughput and controls. The home screen reports when Android
+  holds the blocking interface.
+
+### Fixed
+
+- A proxy check uses the requested URL through the selected live server.
+  Editing the target clears old results and preserves a manual session when
+  the change does not affect its configuration.
+- Distinct XHTTP routes sharing an endpoint no longer replace one another.
+  Existing selections and favorites survive the identifier migration.
+- Concurrent settings edits, subscription refreshes and provider address
+  changes preserve independent changes. A delayed response cannot recreate
+  a deleted subscription or apply an address the user did not review.
+- The home screen previews the first connection after import. A second tap can
+  cancel a start while the app is still reading the server list or rules.
+- Closed connections leave the live list. A delayed close request checks both
+  the connection ID and start time.
+- Android can report an interrupted session even after the system discarded
+  its notification. Dismissing a failure keeps the block indicator visible.
+  DNS queries can still escape after process death until the service returns.
+- Long server lists build visible rows on demand. Improved large-text layouts,
+  landscape search and accessibility of icon buttons.
+- Redaction covers log tags and exported snapshots as well as messages.
+
+### Build and testing
+
+- Updated Android screenshots, feature graphics and descriptions in English
+  and Russian. Added an isolated emulator scenario with local HTTP probes.
+- Pinned the Gradle distribution checksum and removed dependency metadata from
+  Android bundles and APKs. Rebuild the Android core before running this tree
+  with an older local AAR.
+
 ## [0.1.0-alpha.17]
 
 Installs over alpha.16.
@@ -835,7 +880,8 @@ ADRs rather than buried in commits:
   end-of-life; credentials now live in Keystore/Keychain through secure storage
   and the database holds metadata only.
 
-[Unreleased]: https://github.com/Makhkets/commy/compare/v0.1.0-alpha.16...main
+[Unreleased]: https://github.com/Makhkets/commy/compare/v0.1.0-alpha.17...main
+[0.1.0-alpha.17]: https://github.com/Makhkets/commy/releases/tag/v0.1.0-alpha.17
 [0.1.0-alpha.16]: https://github.com/Makhkets/commy/releases/tag/v0.1.0-alpha.16
 [0.1.0-alpha.14]: https://github.com/Makhkets/commy/releases/tag/v0.1.0-alpha.14
 [0.1.0-alpha.13]: https://github.com/Makhkets/commy/releases/tag/v0.1.0-alpha.13
