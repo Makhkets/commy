@@ -23,7 +23,6 @@ var _ adapter.V2RayClientTransport = (*Client)(nil)
 
 // Client is the XHTTP transport of one outbound.
 type Client struct {
-	ctx  context.Context
 	mode string
 	// upload carries stream-one, the stream-up POST and the packet-up POSTs;
 	// its options make the session id. download carries the GET of stream-up
@@ -35,9 +34,10 @@ type Client struct {
 	// access guards both routes' pools: muxManager is not safe for
 	// concurrent use, and one connection takes a client from each.
 	access sync.Mutex
-	// reset is closed by Close; connections still draining give up on it. Each
-	// Close installs a fresh one for the connections that come after.
-	reset chan struct{}
+	// Each network change cancels the previous pool's pending uploads and
+	// drains. Future sessions use the next pool's independent lifetime.
+	reset       context.Context
+	cancelReset context.CancelFunc
 }
 
 // route is one way to the server: where requests go, how they are dressed,
@@ -68,11 +68,9 @@ func NewClient(
 	}
 	reality := tlsConfig != nil && isReality(tlsConfig)
 	client := &Client{
-		ctx:      ctx,
 		mode:     decideMode(resolved.Mode, reality, resolved.Download != nil),
 		upload:   upload,
 		download: upload,
-		reset:    make(chan struct{}),
 	}
 	if d := resolved.Download; d != nil {
 		addr := M.ParseSocksaddrHostPort(d.Server, d.ServerPort)
@@ -85,6 +83,7 @@ func NewClient(
 			return nil, E.Cause(err, "xhttp download")
 		}
 	}
+	client.reset, client.cancelReset = context.WithCancel(context.Background())
 	return client, nil
 }
 
@@ -214,8 +213,8 @@ func decideMode(mode string, reality, download bool) string {
 // Taken outside it, another dial could retire a client in between, find
 // nobody holding it, and close it under the caller's feet.
 //
-// The channel returned is the one the next Close will close.
-func (c *Client) acquireConn() (up, down *muxClient, reset <-chan struct{}) {
+// The next Close cancels the returned context.
+func (c *Client) acquireConn() (up, down *muxClient, reset context.Context) {
 	c.access.Lock()
 	defer c.access.Unlock()
 	up = c.upload.mux.get()
@@ -231,9 +230,13 @@ func (c *Client) acquireConn() (up, down *muxClient, reset <-chan struct{}) {
 // acquireUpload picks a client of the upload route for an uploader whose
 // client has been retired, holding it for uploads. Never the download route:
 // a CDN in front of the download is exactly where the posts must not go.
-func (c *Client) acquireUpload() *muxClient {
+func (c *Client) acquireUpload(reset context.Context) *muxClient {
 	c.access.Lock()
 	defer c.access.Unlock()
+	// An upload on a retired network must not obtain a new connection.
+	if reset.Err() != nil {
+		return nil
+	}
 	client := c.upload.mux.get()
 	client.holdUpload()
 	return client
@@ -263,7 +266,7 @@ func (c *Client) DialContext(ctx context.Context) (net.Conn, error) {
 	flushed := make(chan struct{})
 	var flushedOnce sync.Once
 	markFlushed := func() { flushedOnce.Do(func() { close(flushed) }) }
-	conn := &splitConn{onClose: release, flushed: flushed, abandon: reset}
+	conn := &splitConn{onClose: release, flushed: flushed, abandon: reset.Done()}
 	fail := func(err error) (net.Conn, error) {
 		release()
 		return nil, E.Cause(err, "xhttp")
@@ -307,9 +310,23 @@ func (c *Client) DialContext(ctx context.Context) (net.Conn, error) {
 	maxUpload := int(c.upload.options.ScMaxEachPostBytes.Pick())
 	queue := newUploadQueue(maxUpload)
 	conn.writer = queue
+	// The dial deadline no longer applies. Keep accepted writes alive while
+	// Close drains the session, then cancel even a POST with no response.
+	uploadCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	conn.onClose = func() {
+		cancel()
+		release()
+	}
+	stopReset := context.AfterFunc(reset, func() {
+		cancel()
+		queue.fail(net.ErrClosed)
+		_ = reader.Close()
+	})
 	go func() {
 		defer markFlushed()
-		c.uploadLoop(context.WithoutCancel(ctx), queue, reader, up, sessionID)
+		defer stopReset()
+		defer cancel()
+		c.uploadLoop(uploadCtx, reset, cancel, queue, reader, up, sessionID)
 	}()
 	return conn, nil
 }
@@ -339,15 +356,16 @@ func (w *streamUpWriter) Close() error {
 	return err
 }
 
-// uploadLoop turns what gathers in [queue] into sequenced POSTs.
-//
-// Requests are started one after another — the next is not started until the
-// previous has been written out — but none waits for its predecessor's
-// response. The order of writes keeps the server's reordering buffer nearly
-// empty; not waiting for responses keeps the upload from costing a round trip
-// per packet.
+// Keep the window below the server's default reassembly limit (30). A
+// concurrency limit alone lets packet zero stall while an unlimited number
+// of later POSTs finish and build up behind that gap on the server.
+const packetWindow = 16
+
+// uploadLoop pipelines sequenced POSTs. Start each after writing the last,
+// and wait for an acknowledgement only when reusing its window slot.
 func (c *Client) uploadLoop(
-	ctx context.Context,
+	ctx, reset context.Context,
+	cancel context.CancelFunc,
 	queue *uploadQueue,
 	download *lateReader,
 	first *muxClient,
@@ -356,11 +374,16 @@ func (c *Client) uploadLoop(
 	var (
 		seq       int64
 		lastWrite time.Time
-		inFlight  sync.WaitGroup
+		pending   [packetWindow]<-chan struct{}
 	)
-	// Returning means "flushed" to whoever is closing the connection, so the
-	// posts still on their way have to be waited for.
-	defer inFlight.Wait()
+	// Returning signals that all accepted writes have finished.
+	defer func() {
+		for _, done := range pending {
+			if done != nil {
+				<-done
+			}
+		}
+	}()
 	// The uploader holds whichever client it currently posts through. The
 	// proxied connection holds only the client it started on, and the uploader
 	// outgrows that one as soon as it has used up its quota of requests.
@@ -368,6 +391,14 @@ func (c *Client) uploadLoop(
 	poster.holdUpload()
 	defer func() { poster.doneUpload() }()
 	for {
+		slot := seq % packetWindow
+		if done := pending[slot]; done != nil {
+			select {
+			case <-done:
+			case <-ctx.Done():
+				return
+			}
+		}
 		payload, err := queue.next()
 		if err != nil {
 			return
@@ -375,8 +406,17 @@ func (c *Client) uploadLoop(
 
 		if interval := c.upload.options.ScMinPostsIntervalMs.Pick(); interval > 0 && !lastWrite.IsZero() {
 			if wait := time.Duration(interval)*time.Millisecond - time.Since(lastWrite); wait > 0 {
-				time.Sleep(wait)
+				timer := time.NewTimer(wait)
+				select {
+				case <-timer.C:
+				case <-ctx.Done():
+					timer.Stop()
+					return
+				}
 			}
+		}
+		if ctx.Err() != nil || reset.Err() != nil {
+			return
 		}
 		lastWrite = time.Now()
 
@@ -386,7 +426,10 @@ func (c *Client) uploadLoop(
 		// them to the session by id, not by connection.
 		if poster.leftRequests.Add(-1) <= 0 ||
 			(!poster.unreusableAt.IsZero() && lastWrite.After(poster.unreusableAt)) {
-			next := c.acquireUpload()
+			next := c.acquireUpload(reset)
+			if next == nil {
+				return
+			}
 			poster.doneUpload()
 			poster = next
 		}
@@ -398,14 +441,16 @@ func (c *Client) uploadLoop(
 			WroteRequest: func(httptrace.WroteRequestInfo) { markWritten() },
 		})
 
-		inFlight.Add(1)
+		done := make(chan struct{})
+		pending[slot] = done
 		poster.holdUpload()
 		go func(client *muxClient, seq int64) {
-			defer inFlight.Done()
+			defer close(done)
 			defer client.doneUpload()
 			err := client.http.postPacket(traced, c.upload.requestURL, sessionID, seq, payload)
 			markWritten()
-			if err != nil {
+			if err != nil && ctx.Err() == nil {
+				cancel()
 				log.DebugContext(ctx, "xhttp: upload failed: ", err)
 				// The server is now missing a piece of the stream. Nothing
 				// sent after it can be delivered, so stop both directions
@@ -434,8 +479,8 @@ func (c *Client) uploadLoop(
 func (c *Client) Close() error {
 	c.access.Lock()
 	defer c.access.Unlock()
-	close(c.reset)
-	c.reset = make(chan struct{})
+	c.cancelReset()
+	c.reset, c.cancelReset = context.WithCancel(context.Background())
 	c.upload.mux.closeAll()
 	if c.download != c.upload {
 		c.download.mux.closeAll()

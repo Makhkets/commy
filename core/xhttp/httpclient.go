@@ -270,7 +270,11 @@ func (c *httpClient) postPacket(
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		c.closed.Store(true)
+		// A single session's drain deadline says nothing about the other
+		// streams sharing this HTTP connection.
+		if ctx.Err() == nil {
+			c.closed.Store(true)
+		}
 		return err
 	}
 	_, _ = io.Copy(io.Discard, response.Body)
