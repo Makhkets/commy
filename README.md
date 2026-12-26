@@ -105,9 +105,13 @@ certificate. Its SHA-256 digest is
 
 ## Privacy and limitations
 
-- Commy has no telemetry. **Settings → Silence on the wire** lists optional
+- **Settings → Silence on the wire** lists optional
   network features and their destinations. The connectivity test in **Ping**
   and the IP check have separate targets. Only a manual check can request your IP.
+- The Android QR scanner runs offline. The current source excludes the
+  DataTransport components that scheduled ML Kit metrics. Events queued by
+  earlier builds can remain locally after an upgrade. See the
+  [offline scanner test](docs/09-security-privacy.md#qr-сканер-android).
 - Subscription requests can include `x-hwid`, a random value created for this
   installation. Some panels require it. Disable or reset it under
   **Settings → Device identifier**.

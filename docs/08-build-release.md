@@ -172,6 +172,22 @@ APK, так что установленный размер вырастает п
 загрузку и отдаёт сплиты под устройство, поэтому в бандле библиотеки остаются
 несжатыми (`useLegacyPackaging = !isBundleTask`).
 
+#### Проверка сканера
+
+При каждой сборке CI проверяет манифест отладочного APK. Перед публикацией
+проверить и файлы для распространения из корня репозитория.
+
+```bash
+python3 scripts/check_android_manifest.py \
+  apps/commy/build/app/outputs/flutter-apk/app-release.apk \
+  apps/commy/build/app/outputs/bundle/release/app-release.aab
+```
+
+[Тест с камерой](09-security-privacy.md#qr-сканер-android) описывает, как
+проверить, что ML Kit по-прежнему распознаёт QR и не создаёт очередь отправки.
+Проверка регистраций DataTransport в манифесте не решает вопрос с закрытой
+моделью ML Kit для F-Droid.
+
 **Что ещё можно снять, но это решение владельца** (CLAUDE.md §7):
 
 - `mobile_scanner` везёт с собой модель ML Kit для QR: `libbarhopper_v3.so` +

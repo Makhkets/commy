@@ -60,6 +60,24 @@
         android:enableOnBackInvokedCallback="true"
         tools:targetApi="33">
 
+        <!-- R1. The bundled QR model works offline. Its transitive DataTransport
+             manifests register a metrics backend, a job and an alarm. Exclude
+             all three at merge time, including on upgrade. Keep ML Kit's local
+             detector and registration intact. These runtime-only classes are
+             merge keys to delete, not components for lint to resolve. -->
+        <service
+            android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"
+            tools:ignore="MissingClass"
+            tools:node="remove" />
+        <service
+            android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.JobInfoSchedulerService"
+            tools:ignore="MissingClass"
+            tools:node="remove" />
+        <receiver
+            android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.AlarmManagerSchedulerBroadcastReceiver"
+            tools:ignore="MissingClass"
+            tools:node="remove" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

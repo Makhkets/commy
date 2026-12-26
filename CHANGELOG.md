@@ -39,6 +39,9 @@ matching the tag out of this file and uses it as the release notes.
 
 ### Fixed
 
+- Android excludes Google DataTransport's metrics backend and background
+  schedulers from the merged manifest. Scanning a QR code still works offline.
+  Older installations may retain events queued locally by the scanner SDK.
 - Restoring a backup waits for a confirmed stop and leaves the library intact
   if the tunnel cannot stop. Android no longer reports success on a timeout.
   A shortcut cannot start the old tunnel during replacement.
