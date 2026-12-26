@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:commy/src/state/library_providers.dart';
 import 'package:commy/src/state/subscription_controller.dart';
 import 'package:commy/src/state/tunnel_controller.dart';
+import 'package:commy_config/commy_config.dart';
 import 'package:commy_core/commy_core.dart';
 import 'package:commy_domain/commy_domain.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -342,6 +343,42 @@ void main() {
     }
   });
 
+  for (final firstConnection in [true, false]) {
+    test(
+      firstConnection
+          ? 'the first connection is checked before the selection is saved'
+          : 'a pending start checks the submitted server, not the old one',
+      () async {
+        final next = testNode(id: 'node-2');
+        final previous = firstConnection ? null : 'node-1';
+        await start(nodes: [next, testNode()], selected: previous);
+        final listener = container.listen(autoCheckProvider, (_, __) {});
+        addTearDown(listener.close);
+        harness.core.holdStarts();
+        final pending =
+            tunnel().connect(nodeId: firstConnection ? null : next.id);
+        try {
+          await waitFor(
+            () => container.read(coreStatusProvider).value is TunnelConnected,
+          );
+          await pumpEventQueue();
+          expect(container.read(selectedNodeIdProvider).value, previous);
+          expect(harness.core.probedTags, [SingBoxTags.forNode(next)]);
+        } finally {
+          harness.core.releaseStarts();
+          await pending;
+        }
+        await pumpEventQueue();
+        expect(container.read(selectedNodeIdProvider).value, next.id);
+        expect(harness.core.probedTags, hasLength(1));
+        expect(
+          container.read(tunnelControllerProvider).lastCheck?.kind,
+          TunnelNoticeKind.checkPassed,
+        );
+      },
+    );
+  }
+
   group('a selection that is no longer a server', () {
     test('the button connects to the first server there is', () async {
       await start(selected: 'gone');
@@ -440,6 +477,7 @@ class _HeldCore extends FakeCoreClient {
   Completer<void>? _starts;
   Completer<void>? _reloads;
   Completer<Duration?>? _probes;
+  final probedTags = <String>[];
 
   /// Stops that are counted and do nothing, like one sent before the
   /// service that would carry it out exists.
@@ -483,6 +521,7 @@ class _HeldCore extends FakeCoreClient {
 
   @override
   Future<Duration?> urlTest(String tag, Uri probe) {
+    probedTags.add(tag);
     final gate = _probes;
     return gate == null ? super.urlTest(tag, probe) : gate.future;
   }

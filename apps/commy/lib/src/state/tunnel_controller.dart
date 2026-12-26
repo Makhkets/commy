@@ -355,6 +355,11 @@ final autoCheckProvider = Provider<void>((ref) {
   DateTime? probed;
   ref.listen<AsyncValue<TunnelStatus>>(coreStatusProvider, (previous, next) {
     final status = next.value;
+    // Checking is part of the same session. Its return to connected must
+    // not start a second request or discard the first answer.
+    if (status == null || status is TunnelChecking) {
+      return;
+    }
     if (status is! TunnelConnected) {
       probed = null;
       return;
@@ -764,8 +769,10 @@ class TunnelNotice {
 /// One tap, including the time spent loading the selection and rule sets.
 /// A cancelled read can finish after the next tap has begun its own read.
 final class _StartAttempt {
-  bool submitted = false;
+  String? submittedId;
   bool cancelled = false;
+
+  bool get submitted => submittedId != null;
 }
 
 /// Connect, disconnect, switch and check.
@@ -882,7 +889,7 @@ class TunnelController extends Notifier<TunnelActionState> {
       if (attempt.cancelled) {
         return true;
       }
-      attempt.submitted = true;
+      attempt.submittedId = target;
       final result = await ref.read(connectUseCaseProvider)(nodeId: target);
       if (attempt.cancelled) {
         // Called off while the core was starting. A stop that reached the
@@ -1401,13 +1408,23 @@ class TunnelController extends Notifier<TunnelActionState> {
   /// back, so a server deleted from the list a moment ago still measures the
   /// outbound that is carrying the traffic.
   Future<String?> _liveOutboundTag() async {
+    final attempt = _start;
+    if (_stopping || (attempt?.cancelled ?? false)) {
+      return null;
+    }
     if (ref.read(autoSelectedProvider)) {
       final picked = (await _autoGroup())?.now;
       if (picked != null) {
         return picked;
       }
     }
-    final node = ref.read(selectedNodeProvider);
+    // Android can report connected before the start call returns. The
+    // selection is only persisted on success, so it may still be empty or
+    // point to the previous server when the automatic check runs.
+    final submitted = attempt?.submittedId;
+    final node = submitted == null
+        ? ref.read(selectedNodeProvider)
+        : _nodeById(submitted);
     return node == null ? null : SingBoxTags.forNode(node);
   }
 
