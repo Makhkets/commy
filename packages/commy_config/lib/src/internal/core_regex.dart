@@ -47,6 +47,11 @@ class _Translation {
   /// `a{1001}` is refused, and so is `(a{40}){30}`.
   static const int _maxCopies = 1000;
 
+  /// Go's regexp/syntax maxHeight counts the leaf and its enclosing nodes.
+  /// Work on the stack already used to check repeats, without recursing on
+  /// an expression supplied by the user.
+  static const int _maxHeight = 1000;
+
   /// What a zero-width assertion is written as.
   ///
   /// An empty group: Go lets a quantifier follow `^` or `\b`, ECMAScript
@@ -128,13 +133,14 @@ class _Translation {
   final StringBuffer _out = StringBuffer();
   int _at = 0;
 
-  /// For each group still open, the outermost first, the most copies any
-  /// `{n,m}` inside it makes of one thing.
-  final List<int> _copies = <int>[1];
+  /// The outermost expression and the groups that have not closed yet.
+  final _groups = <_GroupLimits>[_GroupLimits(capturing: false)];
 
   /// The same for the atom just written, until it is known whether a
   /// `{n,m}` applies to it.
   int _pending = 1;
+  int _height = 1;
+  bool _quantified = false;
 
   bool get _done => _at >= _runes.length;
 
@@ -151,7 +157,7 @@ class _Translation {
         _openParen => _group(),
         _closeParen => _close(),
         _openBrace => _repeat(),
-        _star || _plus || _question => _copy(),
+        _star || _plus || _question => _quantifier(rune) && _copy(),
         _ => _atom(rune),
       };
       if (!ok) {
@@ -175,10 +181,26 @@ class _Translation {
   /// The atom before this point takes no more quantifiers: what it counts
   /// now counts for the group around it.
   void _settle() {
-    if (_pending > _copies.last) {
-      _copies.last = _pending;
+    final group = _groups.last;
+    if (_pending > group.maxCopies) {
+      group.maxCopies = _pending;
+    }
+    if (_height > group.height) {
+      group.height = _height;
     }
     _pending = 1;
+    _height = 1;
+    _quantified = false;
+  }
+
+  bool _quantifier(int rune) {
+    // The question mark that makes a repeat lazy adds no node of its own.
+    final lazy = _quantified && rune == _question;
+    _quantified = !lazy;
+    if (!lazy) {
+      _height++;
+    }
+    return _height <= _maxHeight;
   }
 
   bool _copy() {
@@ -194,11 +216,13 @@ class _Translation {
 
   bool _close() {
     _settle();
-    if (_copies.length == 1) {
+    if (_groups.length == 1) {
       return false;
     }
-    _pending = _copies.removeLast();
-    return _copy();
+    final group = _groups.removeLast();
+    _pending = group.maxCopies;
+    _height = group.height + (group.capturing ? 1 : 0);
+    return _height <= _maxHeight && _copy();
   }
 
   /// `(`, and Go's `(?…)` forms (`parsePerlFlags`).
@@ -262,7 +286,7 @@ class _Translation {
 
   bool _open(String written, int length) {
     _settle();
-    _copies.add(1);
+    _groups.add(_GroupLimits(capturing: written == '('));
     _out.write(written);
     _at += length;
     return true;
@@ -526,7 +550,7 @@ class _Translation {
     }
     _out.write(String.fromCharCodes(_runes, start, at + 1));
     _at = at + 1;
-    return true;
+    return _quantifier(_openBrace);
   }
 
   /// [rune] as an ECMAScript escape that means that one character.
@@ -559,4 +583,15 @@ class _Translation {
     }
     return -1;
   }
+}
+
+/// Siblings contribute their maximum, never their sum. Capturing groups
+/// and repeats each add a level to a path through Go's syntax tree. Plain
+/// grouping and inline flags disappear before the height check.
+final class _GroupLimits {
+  _GroupLimits({required this.capturing});
+
+  final bool capturing;
+  int maxCopies = 1;
+  int height = 1;
 }

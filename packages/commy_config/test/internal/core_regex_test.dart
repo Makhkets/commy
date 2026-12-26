@@ -20,6 +20,42 @@ void main() {
       }
     });
 
+    String nested(int depth, {String start = '(', String end = ')'}) =>
+        '${start * depth}x${end * depth}';
+
+    test('caps nested captures at the Go parse tree height', () {
+      expect(CoreRegex.accepts(nested(999)), isTrue);
+      expect(CoreRegex.accepts(nested(1000)), isFalse);
+      expect(CoreRegex.accepts(nested(1001, start: '(?P<label>')), isFalse);
+      expect(CoreRegex.accepts(nested(1001, start: '(?:')), isTrue);
+    });
+
+    test('counts quantifiers once, including lazy and counted repeats', () {
+      for (final suffix in ['?', '*?', '+', '{1}', '{1,1}?']) {
+        expect(
+          CoreRegex.accepts(nested(499, end: ')$suffix')),
+          isTrue,
+          reason: suffix,
+        );
+        expect(
+          CoreRegex.accepts(nested(500, end: ')$suffix')),
+          isFalse,
+          reason: suffix,
+        );
+      }
+      expect(
+        CoreRegex.accepts(nested(1000, start: '(?:', end: ')*')),
+        isFalse,
+      );
+    });
+
+    test('measures the deepest path, not sibling or literal parentheses', () {
+      expect(CoreRegex.accepts('(abc)' * 1200), isTrue);
+      expect(CoreRegex.accepts(r'\(' * 1200), isTrue);
+      expect(CoreRegex.accepts('[(]' * 1200), isTrue);
+      expect(CoreRegex.accepts(r'\Q' + '(' * 1200 + r'\E'), isTrue);
+    });
+
     test('refuses what Dart compiles and Go does not', () {
       for (final pattern in <String>[
         '(?=a)',
